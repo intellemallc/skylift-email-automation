@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import subprocess
 
+from core import observability as obs
+
 
 def process_capture(path: Path, frame_box: dict, grid_box: dict) -> dict[str, str]:
     if os.name != "nt":
@@ -23,8 +25,9 @@ def process_capture(path: Path, frame_box: dict, grid_box: dict) -> dict[str, st
                "-ImagePath", str(path.resolve())]
     for name, value in coordinates.items():
         command.extend([f"-{name}", str(value)])
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=20,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+    with obs.span("capture", "crop_and_ocr"):
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=20,
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
     if completed.returncode:
         raise RuntimeError(completed.stderr.strip() or "Screenshot processing failed")
     return json.loads(completed.stdout)

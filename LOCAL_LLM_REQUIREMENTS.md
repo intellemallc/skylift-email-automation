@@ -90,7 +90,7 @@ Install the GPU driver supported by the chosen runtime. A standalone CUDA toolki
 - Write access to `data/` and `profiles/`.
 - The capture preview page at `data/captcha/youtube/index.html`. This file is currently inside a git-ignored directory, so a fresh checkout needs it supplied separately or moved into tracked application assets.
 
-The app dashboard defaults to `http://127.0.0.1:8765`; `uv run captcha_ui.py` serves the capture preview at `http://127.0.0.1:8766`.
+The app dashboard defaults to `http://127.0.0.1:8765`; the same application serves capture preview at `http://127.0.0.1:8765/captures`.
 
 **Local model connection requirements**
 

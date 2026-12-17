@@ -8,10 +8,11 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, unquote
 
 from config import ROOT_DIR, settings
 from core import browser_manager as bm
@@ -19,13 +20,29 @@ from core import csv_storage as store
 from core import task_manager as tm
 from core import usage_tracker as usage
 from core import ui_settings
+from core import model_service, profiles, observability as obs
+from discovery import common
 from core.runner import Runner
+from core.application import single_instance
 from verification import email_verifier as verifier
 from verification import gmail_monitor as gmail
 
 WEB_DIR = ROOT_DIR / "web"
 SAMPLE_CSV = ROOT_DIR / "samples" / "input_sample.csv"
 runner: Runner | None = None
+
+
+def _settings_view() -> dict:
+    return {"search_engine": ui_settings.search_engine(), "search_choices": ui_settings.SEARCH_CHOICES,
+            "exa_key_set": bool(settings.exa_api_key), "methods": ui_settings.enabled_methods(),
+            "model": ui_settings.model_config(), "model_prompt": model_service.prompt_template(),
+            "profile_id": settings.profile_id, "browser_channel": settings.browser_channel,
+            "csv_files": list(store.SCHEMAS), "data_dir": str(settings.data_dir),
+            "limits": {"youtube": settings.yt_reveal_daily_limit, "linkedin": settings.linkedin_daily_profile_limit,
+                       "gmail": settings.gmail_daily_send_limit},
+            "delays": {"youtube": [settings.yt_step_delay_min, settings.yt_step_delay_max],
+                       "linkedin": [settings.linkedin_step_delay_min, settings.linkedin_step_delay_max],
+                       "gmail": settings.gmail_send_delay_sec}, "captcha_provider": settings.captcha_provider}
 
 
 def _tasks_view() -> list[dict]:
@@ -50,6 +67,22 @@ def _results_view() -> list[dict]:
 class Handler(BaseHTTPRequestHandler):
     server_version = "EmailAuto/0.1"
 
+    def handle_one_request(self):
+        self._response_started = False
+        self._client_disconnected = False
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            # A tab refresh/close or local connection abort ends this request.
+            self._client_disconnected = True
+            self.close_connection = True
+
+    def finish(self):
+        try:
+            super().finish()
+        except ConnectionError:
+            self.close_connection = True
+
     def log_message(self, fmt, *args):  # keep the console for runner logs
         pass
 
@@ -60,15 +93,24 @@ class Handler(BaseHTTPRequestHandler):
         return host in ("127.0.0.1", "localhost", settings.dashboard_host)
 
     def _send(self, status: int, body: bytes, ctype: str, extra: dict | None = None):
-        self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
+        if getattr(self, "_client_disconnected", False) or getattr(self, "_response_started", False):
+            self.close_connection = True
+            return
+        self._response_started = True
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:
+            # Never try to send an HTTP 500 down a socket that already failed.
+            self._client_disconnected = True
+            self.close_connection = True
 
     def _json(self, data, status: int = 200):
         self._send(status, json.dumps(data).encode("utf-8"), "application/json; charset=utf-8")
@@ -104,9 +146,29 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/gmail/status":
                 return self._json(gmail.status())
             if path == "/api/settings":
-                return self._json({"search_engine": ui_settings.search_engine(),
-                                   "search_choices": ui_settings.SEARCH_CHOICES,
-                                   "exa_key_set": bool(settings.exa_api_key)})
+                return self._json(_settings_view())
+            if path == "/api/profiles":
+                return self._json({"active": settings.profile_id, "profiles": profiles.list_profiles()})
+            if path == "/api/observability":
+                query = parse_qs(url.query)
+                return self._json(obs.report(query.get("run_id", [""])[0], query.get("task_id", [""])[0]))
+            if path == "/api/captures":
+                return self._json(model_service.captures())
+            if path == "/api/capture/preview":
+                return self._json(model_service.preview(parse_qs(url.query).get("file", [""])[0]))
+            if path == "/api/model/prompt":
+                return self._json({"template": model_service.prompt_template()})
+            if path == "/api/model/diagnostics":
+                return self._json(model_service.connection_diagnostics())
+            if path in ("/settings", "/observability", "/captures"):
+                return self._static(path + ".html")
+            if path.startswith("/artifacts/"):
+                relative = unquote(path.removeprefix("/artifacts/"))
+                target = (settings.data_dir / relative).resolve()
+                allowed = (settings.data_dir / "captcha" / "youtube").resolve()
+                if allowed not in target.parents or target.suffix.lower() not in (".png", ".jpg", ".jpeg", ".txt") or not target.is_file():
+                    return self._error("Artifact not found", 404)
+                return self._send(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream")
             if path == "/emails":
                 return self._static("/emails.html")
             if path == "/api/tasks":
@@ -114,13 +176,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/results":
                 return self._json(_results_view())
             if path == "/api/logs":
-                return self._json(list(runner.logs))
+                return self._json([{"t": r["timestamp"], "timestamp": r["timestamp"], "level": r["level"],
+                                    "msg": r["message"], "event_id": r["event_id"], "run_id": r["run_id"],
+                                    "task_id": r["task_id"], "step": r["step"]}
+                                   for r in store.read_rows("events")[-300:]])
             if path == "/api/evidence":
                 cid = parse_qs(url.query).get("creator_id", [""])[0]
-                p = settings.raw_dir / f"{cid}.json"
-                if not cid.replace("_", "").isalnum() or not p.exists():
+                if not cid.replace("_", "").isalnum():
                     return self._error("No evidence saved for this creator yet.", 404)
-                return self._send(200, p.read_bytes(), "application/json; charset=utf-8")
+                return self._json({method: common.load_evidence(cid, method) for method in ("youtube", "direct_search", "linkedin")})
             if path.startswith("/download/"):
                 name = path.removeprefix("/download/").removesuffix(".csv")
                 if name not in store.SCHEMAS:
@@ -159,8 +223,42 @@ class Handler(BaseHTTPRequestHandler):
                 text = self._body().decode("utf-8-sig", errors="replace")
                 return self._json(tm.import_csv_text(text))
             if path == "/api/settings":
+                if runner.snapshot()["run_active"]:
+                    raise RuntimeError("Stop the discovery run before changing workflow settings.")
                 data = self._json_body()
-                return self._json({"search_engine": ui_settings.set_search_engine(data.get("search_engine", ""))})
+                ui_settings.update_workflow(data)
+                obs.event("Workflow settings updated", step="settings")
+                return self._json(_settings_view())
+            if path == "/api/settings/reset":
+                if runner.snapshot()["run_active"]:
+                    raise RuntimeError("Stop the discovery run before changing settings.")
+                ui_settings.update_workflow({"methods": settings.enabled_methods, "search_engine": settings.search_engine,
+                    "model_base_url": settings.model_base_url, "model_name": settings.model_name,
+                    "model_prompt": model_service.PROMPT_FILE.read_text(encoding="utf-8-sig").strip()})
+                return self._json(_settings_view())
+            if path == "/api/profiles/create":
+                data = self._json_body()
+                return self._json(profiles.create(data.get("profile_id", ""), data.get("name", "")))
+            if path == "/api/profiles/select":
+                runner.select_profile(self._json_body().get("profile_id", ""))
+                return self._json({"profile_id": settings.profile_id})
+            if path == "/api/model/check":
+                return self._json(model_service.check_connection())
+            if path == "/api/model/analyze":
+                return self._json(model_service.analyze(self._json_body()))
+            if path == "/api/model/record":
+                data = self._json_body()
+                capture = model_service.preview(data["file"]) if data.get("file") else {
+                    "file": "", "object": "", "prompt": "", "model": ui_settings.model_config()["model"]}
+                capture["prompt"] = str(data.get("prompt", capture["prompt"]))
+                request_id = model_service.record(capture, str(data.get("response", "")),
+                    max(0, float(data.get("duration_ms", 0))), endpoint=str(data.get("endpoint", "")),
+                    model=str(data.get("model", capture["model"])),
+                    status="failed" if data.get("status") == "failed" else "completed",
+                    error=str(data.get("error", "")))
+                obs.timing("model", "manual_inference", time.perf_counter() - max(0, float(data.get("duration_ms", 0))) / 1000,
+                           status="failed" if data.get("status") == "failed" else "completed")
+                return self._json({"request_id": request_id})
             if path == "/api/emails/add":
                 data = self._json_body()
                 return self._json(verifier.add_emails(data.get("text", ""), name=data.get("name", ""), approved=True))
@@ -261,8 +359,19 @@ def _bind(host: str, port: int, tries: int = 20) -> tuple[_Server, int]:
 
 
 def serve(open_browser: bool = True) -> None:
+    with single_instance():
+        _serve(open_browser)
+
+
+def _serve(open_browser: bool = True) -> None:
     global runner
+    if settings.dashboard_host not in ("127.0.0.1", "localhost"):
+        raise ValueError("This local dashboard requires DASHBOARD_HOST=127.0.0.1 or localhost.")
     store.ensure_files()
+    obs.recover()
+    active = ui_settings.load().get("active_profile")
+    if active:
+        profiles.activate(active)
     recovered = tm.recover_interrupted()
     runner = Runner()
     if recovered:
@@ -281,4 +390,6 @@ def serve(open_browser: bool = True) -> None:
         pass
     finally:
         httpd.server_close()
+        gmail.outbox.stop()
+        runner.shutdown()
         bm.close_setup_browser()

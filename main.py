@@ -60,10 +60,22 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--limit", type=int, default=None)
     p_run.add_argument("--include-failed", action="store_true")
     sub.add_parser("status", help="print task counts")
+    sub.add_parser("model-check", help="print safe connection settings and check /models without generation")
     args = parser.parse_args(argv)
 
-    store.ensure_files()
     cmd = args.cmd or "dashboard"
+    if cmd == "model-check":
+        import json
+        from core import model_service
+        report = model_service.connection_diagnostics()
+        try:
+            report["check"] = model_service.check_connection(record_timing=False)
+        except RuntimeError as exc:
+            report["check"] = {"reachable": False, "error": str(exc)}
+        print(json.dumps(report, indent=2))
+        return 0 if report["check"]["reachable"] else 1
+
+    store.ensure_files()
 
     if cmd == "dashboard":
         import dashboard

@@ -1,12 +1,21 @@
 import unittest
 from unittest.mock import Mock, patch
 
-import captcha_ui
+from core import model_service as captcha_ui
 from core import glm_solver
 from core.captcha_solver import SolverError
 
 
 class GlmSolverTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(captcha_ui, "record", return_value="model_test")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        from core import observability
+        timer = patch.object(observability, "timing")
+        timer.start()
+        self.addCleanup(timer.stop)
+
     def test_boxed_numbers_are_sorted_deduplicated_and_converted_to_tile_indexes(self):
         self.assertEqual(glm_solver.parse_tile_numbers("<|begin_of_box|>6,7,9<|end_of_box|>", 9), [5, 6, 8])
         self.assertEqual(glm_solver.parse_tile_numbers("9, 6, 6, 7", 9), [5, 6, 8])
@@ -41,31 +50,31 @@ Block 8: bicycle. The answer is 5,6,8.</think>
 
     def test_request_uses_same_cropped_image_and_live_prompt_as_ui(self):
         page, hooks = Mock(), Mock()
-        response = page.request.post.return_value
-        response.ok = True
-        response.json.return_value = {"choices": [{"message": {"content": "<|begin_of_box|>6,7,9<|end_of_box|>"}}]}
+        response = {"choices": [{"message": {"content": "<|begin_of_box|>6,7,9<|end_of_box|>"}}]}
         preview = {"model": "GLM-4.6V-Flash", "object": "cars", "prompt": "Saved prompt for cars",
-                   "image_url": "data:image/png;base64,aW1hZ2U="}
+                   "file": "capture_grid.png", "image_url": "data:image/png;base64,aW1hZ2U="}
         with patch.object(captcha_ui, "preview", return_value=preview) as prepare, \
+                patch.object(captcha_ui, "_openai_completion", return_value=response) as sdk, \
                 patch.object(glm_solver.time, "monotonic", return_value=10):
             clicks = glm_solver.grid_clicks(page, "capture.png", 3, 3, 100, hooks)
         self.assertEqual(clicks, [5, 6, 8])
         prepare.assert_called_once_with("capture_grid.png")
-        call = page.request.post.call_args
+        call = sdk.call_args
         self.assertEqual(call.args[0], captcha_ui.DEFAULT_ENDPOINT + "/chat/completions")
-        self.assertEqual(call.kwargs["data"]["messages"][0]["content"][0]["text"], preview["prompt"])
-        self.assertEqual(call.kwargs["data"]["messages"][0]["content"][1]["image_url"]["url"], preview["image_url"])
-        response.dispose.assert_called_once()
+        content = call.args[1]["messages"][0]["content"]
+        self.assertEqual(content[0]["image_url"]["url"], preview["image_url"])
+        self.assertEqual(content[1]["text"], preview["prompt"])
+        self.assertEqual(call.args[1]["max_tokens"], 1024)
+        page.request.post.assert_not_called()
 
     def test_http_failure_never_produces_clicks(self):
         page, hooks = Mock(), Mock()
-        page.request.post.return_value.ok = False
-        page.request.post.return_value.status = 503
-        with patch.object(captcha_ui, "preview", return_value={"prompt": "Prompt", "image_url": "image", "object": "cars"}), \
+        with patch.object(captcha_ui, "preview", return_value={"prompt": "Prompt", "file": "capture_grid.png", "image_url": "image", "object": "cars"}), \
+                patch.object(captcha_ui, "_openai_completion", side_effect=RuntimeError("HTTP 503")), \
                 patch.object(glm_solver.time, "monotonic", return_value=10):
-            with self.assertRaisesRegex(SolverError, "glm_api_error"):
+            with self.assertRaisesRegex(SolverError, "glm_request_failed"):
                 glm_solver.grid_clicks(page, "capture.png", 3, 3, 100, hooks)
-        page.request.post.return_value.dispose.assert_called_once()
+        page.request.post.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ from datetime import datetime
 from email.message import EmailMessage
 
 from config import ROOT_DIR, settings
+from core import observability as obs
 from core import csv_storage as store
 from core import usage_tracker as usage
 from core.task_manager import now_iso
@@ -256,10 +257,13 @@ class Outbox:
             first = False
             try:
                 service = service or _service()
-                self._send_one(service, job)
+                with obs.span("gmail", "send"):
+                    self._send_one(service, job)
+                obs.event(f"Outreach sent to {job['email']}", method="gmail", step="send")
                 self.sent_this_batch += 1
             except Exception as exc:
                 self.last_error = f"{job['email']}: {exc}"
+                obs.event(self.last_error, "error", method="gmail", step="send")
                 with self._lock:  # stop the batch on errors (quota, auth) rather than hammering
                     self._queue.clear()
 

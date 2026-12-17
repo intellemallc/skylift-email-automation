@@ -149,7 +149,7 @@ function renderTable() {
   $("#emails-empty").hidden = shown.length > 0;
   $("#emails-empty").textContent = rows.length
     ? "No addresses with this status."
-    : "No addresses yet. Add some on the right, or bring in the ones Discovery found.";
+    : "No recipients yet. Import discovered emails or add addresses manually above.";
   $("#select-all").checked = shown.length > 0 && shown.every((r) => selected.has(r.email));
   renderBulk();
 }

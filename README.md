@@ -1,144 +1,129 @@
-# Email discovery automation: Phase 1
+# Local automation console
 
-This phase uses a single headed browser with a persistent profile. It reads creators from a CSV, collects business contact info from each YouTube channel's About panel, and writes the results to CSV files in `data/`. A local HTML/JS/CSS dashboard controls the runs.
+One application serves profile setup, creator discovery, model/capture review, operational logs, latency comparisons, and Gmail outreach. There is no application login. YouTube, LinkedIn, extensions and Gmail still use their own account connections.
 
-## Setup (once)
+## Start and test
+
+Run these commands yourself in PowerShell from the project folder:
 
 ```powershell
-uv sync                                   # create .venv and install Playwright
-copy .env.example .env                    # optional: adjust settings
-uv run playwright install chromium        # only needed if BROWSER_CHANNEL=chromium
+cd D:\Intellema\Email-Auto
+uv sync
+uv run main.py
 ```
 
-The default browser is your installed Google Chrome (`BROWSER_CHANNEL=chrome`).
+Open http://127.0.0.1:8765/. The console opens automatically unless you use `uv run main.py dashboard --no-open`. The configured port is printed in the terminal. Stop the application with Ctrl+C. Run one application process against a data directory.
 
-## Run
-
-```powershell
-uv run main.py                            # dashboard at http://127.0.0.1:8765
-```
-
-Steps in the dashboard:
-1. Click **Open setup browser**, sign in to Google/YouTube and install any extensions, then close that window.
-2. Click **Check session** to confirm the sign-in and extensions persisted.
-3. In **Creators**, type a name and YouTube link and click **Add and run**, or drop a CSV (`name,youtube_url`). `samples/input_sample.csv` is an example.
-4. Click **Start run**. In the default `auto` mode the worker handles the CAPTCHA checkbox and Submit. Image challenges need the solver configuration below. Failed reveals are recorded and the worker continues without waiting for you.
-
-## Discovery methods
-
-Each one is switched on or off in `.env`. They run cheapest first, and with `STOP_WHEN_FOUND=true` the run moves to the next creator once an email tied to the channel is found.
-
-| Setting | Method | What it does |
-|---|---|---|
-| `METHOD_YOUTUBE=true` | YouTube | About panel: description emails, links, business email |
-| `METHOD_DIRECT_SEARCH=true` | Websites and search | Opens the channel's own links (sites, Linktree and similar) and web-search results, follows contact/about pages, collects listed emails |
-| `METHOD_LINKEDIN=true` | LinkedIn | Finds and opens the profile, opens ContactOut first and then SalesQL, and collects emails from each panel |
-
-Web search (used to find websites and LinkedIn profiles) is set by `SEARCH_ENGINE`, a list tried in order: `google` (normal Google search in the browser, and you solve any CAPTCHA), `exa` (Exa API, needs `EXA_API_KEY`, capped by `EXA_DAILY_SEARCH_LIMIT` / `EXA_DAILY_BUDGET_USD`), for example `google,exa`, or `off`.
-
-LinkedIn needs you signed in to LinkedIn and the extensions in the profile (use `uv run main.py setup`). `LINKEDIN_REVEAL=auto` opens ContactOut and then SalesQL, with at most one tab click and one reveal click per extension per profile; reveals may spend your credits. Cached emails are collected without a reveal click. Missing tabs or emails are recorded and the next extension is tried. `LINKEDIN_REVEAL=handoff` keeps manual reveals; `off` only records the profile. `LINKEDIN_EXTENSION_TIMEOUT_SEC=15` bounds each loading phase. `LINKEDIN_STEP_DELAY_MIN=3` and `LINKEDIN_STEP_DELAY_MAX=5` randomize pauses before navigation and extension actions. The dashboard shows confirmed panel opens and reveal clicks; `usage.csv` also records tab clicks, and per-profile evidence includes counts and statuses. These are action counts, not provider credit balances.
-
-Local extension browser fixtures use mocked panels without provider requests or credits. To run them in PowerShell, set `$env:RUN_BROWSER_TESTS="1"`, then run `uv run python -m unittest tests.test_linkedin -v`. They require permission to launch Playwright and Chrome.
-
-Each email gets an identity status: `channel_listed`, `channel_linked_site`, `site_links_channel`, `channel_linked_profile` and `profile_links_channel` tie it to the channel. `unconfirmed` and `name_match_unconfirmed` mean it was found by name only, and it is never treated as the creator's email.
-
-Evidence per creator: `data/raw/<id>.json` (YouTube), `<id>.direct_search.json`, `<id>.linkedin.json`.
-
-## Emails page (http://127.0.0.1:8765/emails)
-
-Add addresses (paste them, or **Add emails from Discovery**). Each one gets free checks that send nothing: format, whether the domain can receive mail (DNS), and role or throwaway flags. Approve the ones you want to contact, select them, write your subject and message, and **Send to selected**. The emails go from your connected Gmail, one at a time (`GMAIL_SEND_DELAY_SEC`, `GMAIL_DAILY_SEND_LIMIT`). Bounces are read from Gmail automatically every 5 minutes, or on **Check bounces**:
-
-| Delivery status | Meaning |
-|---|---|
-| Sent, no bounce yet | Gmail accepted it and nothing came back (doesn't prove the mailbox exists) |
-| Bounced: address invalid | Mailbox or domain doesn't exist (5.1.x) |
-| Rejected: blocked | Refused by the receiving server's policy or spam filter (5.7.x) |
-| Delayed, retrying | Temporary failure; Gmail keeps trying |
-
-### Gmail setup (free, once)
-
-1. Go to https://console.cloud.google.com/ and create a project.
-2. **APIs & Services > Library**: enable **Gmail API**.
-3. **OAuth consent screen**: choose External, fill in the app name and your email, and add your Gmail under **Test users**.
-4. **Credentials > Create credentials > OAuth client ID > Desktop app**. Download the JSON and save it as `secrets/gmail_credentials.json`.
-5. On the Emails page, click **Connect Gmail** and allow access. The token is saved in `secrets/gmail_token.json` (git-ignored). Apps in Testing mode need a reconnect about once a week.
-
-## CLI (no dashboard)
+Optional verification, also run manually:
 
 ```powershell
-uv run main.py setup                      # open profile in a normal browser for sign-in/extensions
-uv run main.py close                      # close a setup browser still running (even with no window)
-uv run main.py check                      # verify session + extensions persist
-uv run main.py add "Marques Brownlee" https://www.youtube.com/@mkbhd --run   # one creator, run now
-uv run main.py import samples\input_sample.csv
-uv run main.py run --limit 3              # process 3 queued creators
-uv run main.py run --include-failed       # also retry failed ones
-uv run main.py status                     # task counts
 uv run python -m unittest discover -s tests -t . -v
 ```
 
-## Files
+Browser fixture tests are opt-in with `$env:RUN_BROWSER_TESTS="1"`. They require Chrome/Playwright execution permission. The normal test suite uses local fixtures and mocked provider responses. Tests do not verify live account integrations.
 
-| Path | Purpose |
-|---|---|
-| `data/input.csv`, `tasks.csv`, `usage.csv`, `results.csv` | Storage (see System.txt §3) |
-| `data/raw/<creator_id>.json` | Evidence per creator: description, links, details |
-| `data/session_check.json` | Result of the last session check |
-| `profiles/<PROFILE_ID>/` | Browser profile (cookies and logins). Keep it private. |
-| `core/` | CSV storage, task queue, usage tracker, browser manager, worker |
-| `discovery/youtube.py` | YouTube About-panel extraction |
-| `web/` | Dashboard UI (HTML/JS/CSS), served by `dashboard.py` |
+## First use
 
-## Notes and limits
+The sidebar follows the working order: **Setup**, **Discover**, **Outreach**. **Activity & timing** and **Capture review** hold diagnostics and model testing.
 
-- YouTube waits a random 3–5 seconds before opening a channel or About panel, reading the panel, revealing an email, and submitting verification. Adjust `YT_STEP_DELAY_MIN` and `YT_STEP_DELAY_MAX` in `.env`; set both to `0` to disable. Each delay is logged, and Stop remains responsive during pauses.
-- The hidden "View email address" button is controlled by `YT_REVEAL_EMAIL`: `auto` handles verification without operator pauses, `assist` clicks the button and waits for you, `manual` leaves the whole reveal step to you, and `off` skips it. Daily reveals are capped by `YT_REVEAL_DAILY_LIMIT` (a local cap, not a statement of YouTube's quota).
-- In `auto` mode missing sign-in, consent pages and whole-page traffic blocks are recorded and skipped. Initial account sign-in still uses the setup browser. Automatic reveal failures do not mean a hidden email was collected: inspect the task note and saved evidence.
-- Google may refuse sign-in inside the automated window. Sign in through the setup browser instead.
-- Re-uploading the same channel does not duplicate creators or tasks. Tasks left `running` after a crash are re-queued on startup.
+1. On **Setup**, choose a profile, connect its browser accounts, select discovery methods, and configure your model. Follow the four numbered sections. Save before leaving.
+2. Use **Save & test connection** to check available models. To test inference, open **Capture review**. Start with **Test text**, then choose **Test image + text**, select a saved capture and send. Requests use the saved URL, model and API key; the image prompt is filled from the instructions file. The response and elapsed time are displayed and recorded.
+3. On **Discover**, add a creator or expand CSV import. Creators enter the queue first. **Start discovery** runs queued creators; optional limits and retries are under **Run options**.
+If a stale browser is found before starting a creator, the worker reopens it. If the browser or working tab closes during a creator, that task fails, the run stops, and later creators remain queued. An unsuccessful method followed by empty results is also recorded as failed. Emails already saved remain available. Restart the app and explicitly retry the failed creator after reviewing its error.
 
-## Automatic CAPTCHA handling
+4. Watch the current creator and method. **Stop run** leaves interrupted work paused. Open **Found emails** to review results or export them. The next-step banner recommends an action from the actual queue and session state.
+5. On **Activity & timing**, choose a run and switch between history, timing comparison, event log and model requests. Capture review is also available from this page.
+6. On **Outreach**, connect Gmail, import discovered recipients, review addresses and approvals, then prepare your message. A final confirmation shows the sending batch.
 
-For hardware, software and integration requirements for running image analysis on the same computer, see [Local LLM system requirements](LOCAL_LLM_REQUIREMENTS.md).
+Model requests use the **OpenAI Python SDK** by default: `OpenAI(base_url=..., api_key=...)` and `client.chat.completions.create(...)`. Image requests contain the cropped image as a base64 data URL followed by the saved prompt, with `max_tokens=1024`. The configured timeout is respected and automatic retries are disabled. Capture review selects **Backend - OpenAI Python SDK** by default; Playwright HTTP, Python HTTP and browser requests are available under **Connection options**. For browser requests, paste the key in the password field for that request; the model server must allow the dashboard's origin through CORS. Failed inference is not automatically resent through another connection.
 
-When an image CAPTCHA appears during a YouTube business email reveal, the app saves a PNG of the CAPTCHA panel (instructions and images) under `data/captcha/youtube/`. Filenames include a UTC timestamp and task ID when available; the Activity log shows the saved path. Changed grids get new screenshots, while repeated checks of the same grid do not create duplicates. Capture works in `auto`, `assist` and `manual` reveal modes, including when no solver is configured. Screenshots stay in the git-ignored `data/` directory.
+SDK requests stream by default (`MODEL_STREAM=true`). Capture review provides a streaming checkbox under Connection options. If the server does not support streaming, disable it for the manual test. The final reply is assembled from content chunks; interrupted output is recorded as a failed request and is never returned as a completed answer. Activity records when response headers and the first stream chunk arrive.
 
-Set `CAPTCHA_PROVIDER=glm` to send each cropped grid and its OCR instruction text to `GLM-4.6V-Flash` at the RunPod endpoint configured in `captcha_ui.py`. The worker reads the saved `PROMPT` from that file for every request. Responses such as `<|begin_of_box|>6,7,9<|end_of_box|>` select tiles 6, 7 and 9. The worker waits a random 1–2 seconds before each tile click and Verify, and analyzes replacement grids in subsequent rounds. The standalone UI server is optional for this flow. Invalid responses and changed grids are checked before clicks. GLM requests time out after at most 120 seconds, bounded by the remaining CAPTCHA timeout, and Stop is checked when the request returns and during click delays. Restart the dashboard after changing the provider in `.env`.
+When a connection resets, you can run this diagnostic yourself without opening the automation browser or running inference:
 
-Keep the existing Chrome profile. Set these values in `.env`, then restart the
-dashboard (configuration is loaded at startup):
-
-```dotenv
-YT_REVEAL_EMAIL=auto
-CAPTCHA_PROVIDER=2captcha
-CAPTCHA_API_KEY=your_api_key
-CAPTCHA_TIMEOUT_SEC=180
-CAPTCHA_MAX_ROUNDS=6
+```powershell
+uv run main.py model-check
 ```
 
-A funded 2Captcha account is required when using `CAPTCHA_PROVIDER=2captcha`. With
-`CAPTCHA_PROVIDER=none`, the worker still attempts the checkbox and Submit; if an
-image challenge opens, it records `hidden_captcha_solver_not_configured` and moves
-on. Putting a placeholder key in the file does not enable working recognition.
+It prints the effective model URL, configured proxy hostnames, timeout and the result of GET /models. It does not print the API key or modify the proxy configuration. It can be run while the dashboard is open and does not write operational CSV records.
 
-The integration uses [2Captcha's GridTask API](https://2captcha.com/api-docs/grid):
-it sends a cropped challenge image and its instructions, receives tile numbers,
-and clicks those tiles in the existing browser session. It does not send browser
-cookies or use tokens created in a separate browser. Image recognition may be
-performed by the provider's workers. The user of this app does not need to click
-through the challenge.
+When a connection resets, use **Check connection (no generation)** on Capture review. This requests the model list without running inference. Expand **Connection diagnostics** to see the effective URL, model, timeout and proxy hostnames without credentials. On the GPU PC, open the ngrok inspector at `http://localhost:4040` and check whether the failed POST arrived and what the upstream model server returned. Streaming cannot repair a connection that fails before response headers or a server that crashes. The app reports the failure stage and keeps the underlying exception; it does not change proxy settings or retry inference automatically.
 
-Each image round creates a separately billed task; replacement tiles can require
-multiple rounds. `CAPTCHA_MAX_ROUNDS` bounds requests per reveal, and
-`CAPTCHA_TIMEOUT_SEC` bounds the solve loop. Requests already accepted by the
-provider may still be billed if you stop or time out. Created/ready task counts
-and returned costs are recorded in `data/usage.csv`; keys and images are not.
-2Captcha API requests time out after at most 15 seconds each, so Stop can take that long
-to be observed during a request. No paid requests are made unless a provider and
-key are configured and an image challenge actually appears.
+For the GPU-hosted endpoint, configure `MODEL_BASE_URL`, the exact `MODEL_NAME`, `MODEL_API_KEY` and `MODEL_TIMEOUT_SEC` in `.env`. Restart after changing the key or timeout. Saved URL/name overrides also appear on Setup. Slow inference may need several minutes; Capture review displays elapsed waiting time. No live inference is performed until you click Send.
 
-Supported image challenges are square 3x3/4x4 reCAPTCHA v2 grids, including
-replacement-image rounds. Audio challenges, site traffic blocks, unsupported
-layouts and rejected solutions get explicit failure statuses. Success on live
-YouTube cannot be guaranteed; the browser integration must be verified against
-the current page and an actual configured solver.
+## Pages
+
+| Page | Purpose |
+|---|---|
+| `/` | Creator import, queue, start/stop, current stage, results, usage and recent activity |
+| `/settings` | Create/select browser profiles, setup/session commands, discovery methods, model URL/name/prompt and CSV downloads |
+| `/observability` | Persistent runs, correlated events, stage/operation timing, run-to-run comparisons and model evidence |
+| `/captures` | Text-only connection tests, saved image/OCR preview, exact image prompt and model responses |
+| `/emails` | Verification, Gmail connection, outreach approval/sending and bounce checks |
+
+The separate capture server on port 8766 has been removed. Capture review is part of the same dashboard.
+
+## Configuration
+
+`.env.example` documents startup values. `.env` has been organized into application, model, discovery, pacing, service limits, outreach and optional-provider sections. Existing configured values are preserved and duplicate keys are removed.
+
+Common settings:
+
+```dotenv
+DASHBOARD_HOST=127.0.0.1
+DASHBOARD_PORT=8765
+PROFILE_ID=test
+BROWSER_CHANNEL=chrome
+MODEL_BASE_URL=http://127.0.0.1:8000/v1
+MODEL_NAME=GLM-4.6V-Flash
+MODEL_API_KEY=not-needed
+CAPTCHA_PROVIDER=glm
+```
+
+For a replacement hosted pod, change the URL in **Setup** and save. `MODEL_API_KEY` is optional for an unauthenticated local/pod API; real keys belong in `.env`. Save the model name actually advertised by the endpoint.
+
+Dashboard-saved model URL/name/prompt, discovery methods and search provider take precedence over startup defaults. They are stored in `data/settings.csv`. **Restore .env workflow defaults** reapplies the currently loaded startup values and the default prompt file. Restart after editing `.env`.
+
+The default prompt lives in `prompts/image-grid.txt`. Once a prompt has been saved through Settings, that CSV preference is active. Edit it in Settings or restore defaults after changing the file.
+
+`CAPTCHA_PROVIDER=glm` uses the shared configured model. `none` only captures images. The optional `2captcha` integration uses `CAPTCHA_API_KEY`; Exa search uses `EXA_API_KEY` when selected. GLM requests and manual text/image tests use the shared OpenAI SDK connection by default with the configured API key. The browser does not need a cross-origin connection to the model server.
+
+## Storage and measurements
+
+All new operational records use CSV:
+
+| File | Content |
+|---|---|
+| `input.csv`, `tasks.csv`, `results.csv`, `emails.csv`, `usage.csv` | Creators, queue, discovered contacts, outreach state and usage |
+| `settings.csv`, `profiles.csv` | Runtime preferences, named profiles and session-check metadata |
+| `runs.csv` | Run ID, profile, start/end, status, processed/failed counts and duration |
+| `events.csv` | UTC timestamp, run/task/profile/creator/attempt, method, stage, severity and message |
+| `timings.csv` | Method, step, operation and configured/operator wait measurements |
+| `model_requests.csv` | Correlated image filename, target, model, endpoint, exact prompt/response, latency, error and status |
+| `evidence.csv` | Per-creator discovery evidence; structured payloads are JSON strings inside CSV cells |
+
+Original screenshots, grid crops and OCR text remain files under `data/captcha/youtube/`. Browser data stays under `profiles/`. Gmail OAuth credentials/tokens stay under `secrets/`; these are service credentials and are not stored as CSV.
+
+Existing raw evidence JSON, session-check JSON and UI preferences are readable for backward compatibility. New discovery evidence, profile metadata and settings writes use CSV. No browser sessions, existing results or captures are deleted during consolidation.
+
+Timings use a monotonic clock. Method/step totals include their nested operations and intentional delays, so overlapping categories must not be added together. Compare the same timing group and equivalent model/profile settings. CSV exports contain real observations, not simulated dashboard values. Manual model measurements are marked `manual_inference` and are separate from automated inference.
+
+Model requests can block the worker until the configured timeout (up to MODEL_TIMEOUT_SEC, bounded by the CAPTCHA budget). Stop is checked when a response returns and throughout random click waits. Retries and service limits remain bounded. After a process restart, running tasks are requeued and unfinished run records are marked interrupted.
+
+## Project
+
+```text
+main.py                 single application entry point
+dashboard.py            local HTTP API and static UI
+config.py               startup settings
+core/                   runner, browser profiles, CSV storage, settings,
+                        model service, capture processing, observability
+discovery/              YouTube, search, LinkedIn and visual verification adapters
+verification/           address checks and Gmail outreach
+web/                    unified operator pages
+prompts/                default image-analysis prompt
+tests/                  regression and optional browser fixtures
+docs/                   historical specifications/reference notes
+```
+
+The illustrated architecture page is a design reference. Hosted backend/device pairing and cloud synchronization are outside this local implementation.

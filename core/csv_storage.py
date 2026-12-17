@@ -1,4 +1,4 @@
-"""CSV storage for the four data files.
+"""CSV storage for workflow data, settings and observability records.
 
 All reads and writes go through one process-wide lock, and tasks.csv /
 results.csv are rewritten atomically (temp file + os.replace) so a crash or a
@@ -19,6 +19,13 @@ from typing import Callable, Iterable
 from config import settings
 
 SCHEMAS: dict[str, list[str]] = {
+    "settings": ["key", "value"],
+    "profiles": ["profile_id", "name", "created_at", "session_check"],
+    "runs": ["run_id", "profile_id", "started_at", "finished_at", "status", "task_count", "processed", "failed", "duration_ms"],
+    "events": ["event_id", "timestamp", "run_id", "profile_id", "task_id", "creator_id", "attempt", "method", "step", "level", "message"],
+    "timings": ["timing_id", "timestamp", "run_id", "profile_id", "task_id", "creator_id", "attempt", "method", "step", "kind", "status", "duration_ms", "detail"],
+    "model_requests": ["request_id", "timestamp", "run_id", "profile_id", "task_id", "creator_id", "attempt", "image_file", "object", "model", "endpoint", "prompt", "response", "status", "duration_ms", "error"],
+    "evidence": ["creator_id", "method", "updated_at", "payload"],
     "input": ["creator_id", "name", "youtube_url"],
     "tasks": ["task_id", "creator_id", "status", "assigned_profile", "current_step",
               "attempts", "updated_at", "error"],
@@ -112,7 +119,7 @@ def _clean(value) -> str:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
-    return str(value).replace("\r", " ").replace("\n", " ")
+    return str(value)
 
 
 def _atomic_write(path: Path, fields: list[str], rows: Iterable[dict]) -> None:

@@ -277,6 +277,10 @@ def evidence_path(creator_id: str, method: str):
 
 
 def load_evidence(creator_id: str, method: str) -> dict | None:
+    from core import csv_storage as store
+    row = next((r for r in store.read_rows("evidence") if r["creator_id"] == creator_id and r["method"] == method), None)
+    if row:
+        return json.loads(row["payload"])
     try:
         return json.loads(evidence_path(creator_id, method).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -284,8 +288,14 @@ def load_evidence(creator_id: str, method: str) -> dict | None:
 
 
 def save_evidence(creator_id: str, method: str, data: dict) -> None:
-    settings.raw_dir.mkdir(parents=True, exist_ok=True)
-    evidence_path(creator_id, method).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    from core import csv_storage as store
+    from core.observability import timestamp
+    def update(rows):
+        rows = [r for r in rows if not (r["creator_id"] == creator_id and r["method"] == method)]
+        rows.append({"creator_id": creator_id, "method": method, "updated_at": timestamp(),
+                     "payload": json.dumps(data, ensure_ascii=False)})
+        return rows
+    store.update_rows("evidence", update)
 
 
 __all__ = ["SkipTask", "StopRun"]

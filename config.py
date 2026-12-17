@@ -70,6 +70,11 @@ class Settings:
 
     dashboard_host: str = _str("DASHBOARD_HOST", "127.0.0.1")
     dashboard_port: int = _int("DASHBOARD_PORT", 8765) or 8765
+    model_base_url: str = _str("MODEL_BASE_URL", "http://127.0.0.1:8000/v1")
+    model_name: str = _str("MODEL_NAME", "GLM-4.6V-Flash")
+    model_api_key: str = field(default=os.environ.get("MODEL_API_KEY", "not-needed").strip(), repr=False)
+    model_timeout_sec: float = _float("MODEL_TIMEOUT_SEC", 120)
+    model_stream: bool = _bool("MODEL_STREAM", True)
 
     page_timeout_ms: int = _int("PAGE_TIMEOUT_MS", 30000) or 30000
     delay_between_tasks_sec: float = _float("DELAY_BETWEEN_TASKS_SEC", 5.0)

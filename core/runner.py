@@ -7,16 +7,19 @@ methods, which only queue commands or set flags; they never touch the browser.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import threading
 import time
 from collections import deque
 from datetime import datetime
+from playwright.sync_api import Error as PlaywrightError
 
 from config import settings
 from core import browser_manager as bm
 from core import task_manager as tm
 from core import usage_tracker as usage
+from core import observability as obs, profiles, ui_settings
 from discovery import common
 from discovery import direct_search, linkedin
 from discovery import youtube as yt
@@ -27,6 +30,19 @@ CONFIRMED_IDENTITIES = {"channel_listed", "channel_linked_site", "site_links_cha
 
 # Worker states shown in the dashboard
 OFFLINE, IDLE, BUSY, PAUSED, ERROR, SETUP = "offline", "idle", "busy", "paused", "error", "setup"
+
+
+class BrowserUnavailable(RuntimeError):
+    """The task lost its browser or working tab and cannot continue safely."""
+
+
+def _target_closed(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return isinstance(exc, BrowserUnavailable) or (
+        isinstance(exc, PlaywrightError) and
+        (type(exc).__name__ == "TargetClosedError" or
+         "target page, context or browser has been closed" in message or
+         "browser has been closed" in message or "browser disconnected" in message))
 
 
 class Runner:
@@ -44,6 +60,11 @@ class Runner:
         self.last_error = ""
         self.session_check: dict | None = _load_session_check()
         self.logs: deque[dict] = deque(maxlen=300)
+        self.run_id = ""
+        self._run_started = 0.0
+        self._run_tasks: list[str] = []
+        self._processed_tasks: list[str] = []
+        self._run_halted = False
         self._context = None
         self._page = None
         self._pw = None
@@ -66,7 +87,8 @@ class Runner:
                 "intervention": self.intervention,
                 "last_error": self.last_error,
                 "session_check": self.session_check,
-                "methods": settings.enabled_methods,
+                "methods": ui_settings.enabled_methods(),
+                "run_id": self.run_id,
                 "reveal_mode": settings.yt_reveal_email,
                 "captcha_provider": settings.captcha_provider,
                 "captcha_ready": (settings.captcha_provider == "glm" or
@@ -77,37 +99,54 @@ class Runner:
 
     def start_run(self, limit: int | None = None, include_failed: bool = False,
                   task_ids: list[str] | None = None) -> None:
-        if self._run_active:
-            raise RuntimeError("A run is already in progress.")
-        if bm.setup_browser_running() or (self._context is None and bm.profile_locked()):
-            raise RuntimeError("Close the setup browser window before starting a run.")
-        self._run_active = True
-        self._stop_requested = False
-        self._commands.put(("run", {"limit": limit, "include_failed": include_failed, "task_ids": task_ids}))
+        with self._lock:
+            if not self.is_idle():
+                raise RuntimeError("The browser worker is busy. Wait for the current command to finish.")
+            if self._run_active:
+                raise RuntimeError("A run is already in progress.")
+            if bm.setup_browser_running() or (self._context is None and bm.profile_locked()):
+                raise RuntimeError("Close the setup browser window before starting a run.")
+            self._run_active = True
+            self.run_id = ""
+            self._stop_requested = False
+            self._commands.put(("run", {"limit": limit, "include_failed": include_failed, "task_ids": task_ids}))
 
     def check_session(self) -> None:
-        if self._run_active:
-            raise RuntimeError("Wait for the run to finish before checking the session.")
-        if bm.setup_browser_running() or (self._context is None and bm.profile_locked()):
-            raise RuntimeError("Close the setup browser window first, so the automation browser can open the profile.")
-        self._commands.put(("check_session", {}))
+        with self._lock:
+            if not self.is_idle():
+                raise RuntimeError("The browser worker is busy. Wait for the current command to finish.")
+            if self._run_active:
+                raise RuntimeError("Wait for the run to finish before checking the session.")
+            if bm.setup_browser_running() or (self._context is None and bm.profile_locked()):
+                raise RuntimeError("Close the setup browser window first, so the automation browser can open the profile.")
+            self._commands.put(("check_session", {}))
+
+    def select_profile(self, profile_id: str) -> None:
+        with self._lock:
+            if self._run_active or not self.is_idle() or self._context is not None or bm.setup_browser_running() or bm.profile_locked():
+                raise RuntimeError("Close the setup/automation browser and wait for the worker to become idle before switching profiles.")
+            profiles.activate(profile_id)
+            self.session_check = profiles.load_session()
+        self.log(f"Selected browser profile {profile_id}")
 
     def close_browser(self) -> None:
-        if self._run_active:
-            raise RuntimeError("Stop the run before closing the browser.")
-        self._commands.put(("close", {}))
+        with self._lock:
+            if self._run_active:
+                raise RuntimeError("Stop the run before closing the browser.")
+            self._commands.put(("close", {}))
 
     def open_setup_browser(self) -> None:
-        if self._run_active:
-            raise RuntimeError("Stop the run before opening the setup browser.")
-        if self._context is not None:
-            self._commands.put(("close", {}))
-            for _ in range(50):  # wait for the automation browser to release the profile
-                if self._context is None:
-                    break
-                time.sleep(0.2)
-        bm.open_setup_browser()
-        self.log("Setup browser opened. Sign in and install extensions, then close that window.")
+        with self._lock:
+            if self._run_active:
+                raise RuntimeError("Stop the run before opening the setup browser.")
+            if self._context is not None:
+                self._commands.put(("close", {}))
+                for _ in range(50):  # wait for the automation browser to release the profile
+                    if self._context is None:
+                        break
+                    time.sleep(0.2)
+            bm.open_setup_browser()
+            self.log("Setup browser opened. Sign in and install extensions, then close that window.")
 
     def request_stop(self) -> None:
         if self._run_active:
@@ -115,6 +154,11 @@ class Runner:
             self.log("Stop requested: the run will stop after the current step.")
             if self.intervention:
                 self.decide("stop")
+
+    def shutdown(self) -> None:
+        self.request_stop()
+        self._commands.put(("shutdown", {}))
+        self._thread.join(timeout=settings.model_timeout_sec + settings.page_timeout_ms / 1000 + 15)
 
     def decide(self, decision: str) -> None:
         """Operator's answer to an intervention: resume | skip | stop."""
@@ -128,9 +172,13 @@ class Runner:
         return self._commands.unfinished_tasks == 0
 
     def log(self, message: str, level: str = "info") -> None:
-        entry = {"t": datetime.now().strftime("%H:%M:%S"), "level": level, "msg": message}
+        current = self.current or {}
+        saved = obs.event(message, level, run_id=self.run_id, task_id=current.get("task_id", ""),
+                          creator_id=current.get("creator_id", ""), method=current.get("method", ""), step=current.get("step", ""))
+        entry = {"t": datetime.now().strftime("%H:%M:%S"), "level": level, "msg": saved["message"],
+                 "event_id": saved["event_id"], "run_id": self.run_id, "task_id": current.get("task_id", "")}
         self.logs.append(entry)
-        print(f"[{entry['t']}] {level.upper():5} {message}", flush=True)
+        print(f"[{entry['t']}] {level.upper():5} {entry['msg']}", flush=True)
 
     # ------------------------------------------------------------ worker thread
 
@@ -144,6 +192,9 @@ class Runner:
                     self._check_session()
                 elif cmd == "close":
                     self._close()
+                elif cmd == "shutdown":
+                    self._close(quiet=True)
+                    return
             except Exception as exc:  # keep the worker alive whatever happens
                 self.last_error = str(exc)
                 self.state = ERROR
@@ -152,6 +203,10 @@ class Runner:
             finally:
                 self._commands.task_done()
                 if cmd == "run":
+                    if self.run_id:
+                        obs.finish_run(self.run_id, self._run_started, self._processed_tasks,
+                                       stopped=self._stop_requested or self._run_halted, error=self.state == ERROR)
+                    obs.bind(run_id="", task_id="", creator_id="", method="", step="", attempt="")
                     self._run_active = False
                     self._stop_requested = False
                     self.current = None
@@ -163,9 +218,16 @@ class Runner:
         if self._context is not None:
             try:
                 if self._page is None or self._page.is_closed():
-                    self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
+                    self._page = next((page for page in self._context.pages if not page.is_closed()
+                                       and not page.url.startswith("chrome-extension://")), None)
+                    if self._page is None:
+                        self._page = self._context.new_page()
+                # is_closed() is cached. This protocol round trip detects a browser
+                # that disconnected before Playwright delivered its close event.
+                self._assert_browser(self._page, probe=True)
                 return self._page
-            except Exception:
+            except (PlaywrightError, BrowserUnavailable):
+                self.log("Previous automation page is unavailable; reopening the browser before starting work", "warn")
                 self._close(quiet=True)
         if self._pw is not None:  # the operator closed the window; start Playwright afresh
             try:
@@ -175,19 +237,41 @@ class Runner:
             self._pw = None
         from playwright.sync_api import sync_playwright
         self.log(f"Launching headed {settings.browser_channel} with profile '{settings.profile_id}'")
-        self._pw = sync_playwright().start()
-        self._context = bm.launch_automation(self._pw)
-        self._context.on("close", lambda _: self._on_browser_closed())
-        self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
+        with obs.span("browser", "launch"):
+            self._pw = sync_playwright().start()
+            self._context = bm.launch_automation(self._pw)
+        context = self._context
+        context.on("close", lambda _: self._on_browser_closed(context))
+        self._page = next((page for page in context.pages if not page.is_closed()
+                           and not page.url.startswith("chrome-extension://")), None)
+        if self._page is None:
+            self._page = context.new_page()
+        self._assert_browser(self._page, probe=True)
         self.state = IDLE
         self.last_error = ""
         return self._page
 
-    def _on_browser_closed(self) -> None:
+    def _on_browser_closed(self, context) -> None:
+        # A delayed event from a discarded context must not clear a replacement.
+        if self._context is not context:
+            return
         self._context = None
         self._page = None
         if not self._run_active:
             self.state = OFFLINE
+
+    def _assert_browser(self, page, *, probe=False) -> None:
+        if self._context is None or page is None or page.is_closed():
+            raise BrowserUnavailable("The automation browser or working tab is closed.")
+        if probe:
+            try:
+                page.wait_for_timeout(1)
+            except PlaywrightError as exc:
+                if _target_closed(exc):
+                    raise BrowserUnavailable("The automation browser or working tab disconnected.") from exc
+                raise
+            if self._context is None or page.is_closed():
+                raise BrowserUnavailable("The automation browser or working tab closed during the browser check.")
 
     def _close(self, quiet: bool = False) -> None:
         try:
@@ -236,7 +320,14 @@ class Runner:
         if not task_ids:
             self.log("Nothing to run: no queued or paused tasks.")
             return
+        self._run_tasks = task_ids
+        self._processed_tasks = []
+        self._run_halted = False
+        self._run_started = time.perf_counter()
+        self.run_id = obs.begin_run(task_ids)
         self.log(f"Run started: {len(task_ids)} task(s)")
+        self.log("Enabled discovery order: " + " -> ".join(ui_settings.enabled_methods()) +
+                 f"; configured web-search provider: {ui_settings.search_engine()}")
         self._reveal_blocked_reason = ""
         page = self._ensure_browser()
         done = 0
@@ -244,13 +335,16 @@ class Runner:
             if self._stop_requested:
                 break
             if i > 0 and settings.delay_between_tasks_sec > 0:
-                self._sleep(settings.delay_between_tasks_sec)
+                with obs.span("workflow", "between_creators", kind="wait"):
+                    self._sleep(settings.delay_between_tasks_sec)
                 if self._stop_requested:
                     break
             if self._context is None:
                 raise RuntimeError("The automation browser was closed during the run.")
             page = self._ensure_browser()
+            self._processed_tasks.append(task_id)
             if not self._process(page, task_id):
+                self._run_halted = True
                 break
             done += 1
         self.log(f"Run finished: {done} task(s) processed" + (" (stopped by operator)" if self._stop_requested else ""))
@@ -263,6 +357,7 @@ class Runner:
             self.log(f"{task_id}: creator record missing, skipped", "warn")
             return True
         attempts = int(task["attempts"] or 0) + 1
+        obs.bind(task_id=task_id, creator_id=creator["creator_id"], attempt=attempts, method="", step="start")
         tm.update_task(task_id, status=tm.RUNNING, assigned_profile=settings.profile_id,
                        current_step="start", attempts=attempts, error="")
         self.current = {"task_id": task_id, "creator_id": creator["creator_id"], "name": creator["name"],
@@ -271,7 +366,7 @@ class Runner:
         self.log(f"{creator['name']}: started (attempt {attempts})")
         try:
             found, notes, errors, ran = self._run_methods(page, task_id, creator)
-            if errors and len(errors) == ran and not found:
+            if errors and not found and not self._has_confirmed(creator["creator_id"]):
                 tm.update_task(task_id, status=tm.FAILED, current_step="done", error="; ".join(errors)[:500])
                 self.log(f"{creator['name']}: failed - {'; '.join(errors)}", "error")
                 return True
@@ -293,14 +388,20 @@ class Runner:
             self.log(f"{creator['name']}: {exc}", "error")
             return True
         except Exception as exc:
-            if self._context is None:
-                tm.update_task(task_id, status=tm.PAUSED, error="browser closed during task")
-                raise RuntimeError("The automation browser was closed during the run.")
+            if _target_closed(exc) or self._context is None or page.is_closed():
+                message = "Browser lost during task; remaining methods were not run. Reopen the browser and retry this creator."
+                tm.update_task(task_id, status=tm.FAILED, error=message)
+                self.last_error = message
+                self.state = ERROR
+                self._run_halted = True
+                self.log(f"{creator['name']}: failed - {message}", "error")
+                raise BrowserUnavailable(message) from exc
             message = f"{type(exc).__name__}: {str(exc).splitlines()[0][:300]}"
             tm.update_task(task_id, status=tm.FAILED, error=message)
             self.log(f"{creator['name']}: failed - {message}", "error")
             return True
         finally:
+            obs.bind(task_id="", creator_id="", attempt="", method="", step="")
             self.current = None
             self.intervention = None
             if self.state != ERROR:
@@ -309,7 +410,7 @@ class Runner:
     def _run_methods(self, page, task_id: str, creator: dict) -> tuple[int, list[str], list[str], int]:
         """Run the enabled methods, cheapest first. Returns (emails, notes, errors, methods run)."""
         cid = creator["creator_id"]
-        methods = settings.enabled_methods
+        methods = ui_settings.enabled_methods()
         if not methods:
             raise RuntimeError("Every discovery method is switched off (METHOD_* in .env).")
         yt_ev = common.load_evidence(cid, "youtube")
@@ -320,10 +421,14 @@ class Runner:
                 notes.append(f"{method}: skipped, email already found")
                 continue
             hooks = _Hooks(self, task_id, method)
+            obs.bind(method=method, step="start")
+            method_started = time.perf_counter()
+            method_state = "completed"
             if self.current:
                 self.current.update(method=method, step="start")
             ran += 1
             try:
+                self._assert_browser(page, probe=True)
                 if method == "youtube":
                     usage.record("youtube", "channel_visit", task_id, settings.profile_id, searches=1)
                     yt_ev = yt.discover(page, creator, hooks)
@@ -348,19 +453,31 @@ class Runner:
                         common.save_evidence(cid, "linkedin", ev)
                     n = self._save_found(cid, ev["found"], "linkedin_extension")
                     notes.append(f"linkedin: {ev['status']}")
+                # Some extraction fallbacks catch Playwright errors internally.
+                # Check again before accepting an empty or successful result.
+                self._assert_browser(page, probe=True)
                 found += n
                 self.log(f"{creator['name']}: {method} found {n} email(s)")
-            except (yt.StopRun, yt.ChannelNotFound):
+            except (yt.StopRun, yt.ChannelNotFound, yt.AboutPanelError) as exc:
+                method_state = "cancelled" if isinstance(exc, yt.StopRun) else "failed"
                 raise
             except yt.SkipTask as exc:
-                notes.append(f"{method}: {exc}")
+                method_state = "failed"
+                self._assert_browser(page, probe=True)
+                method_state = "skipped"
+                errors.append(f"{method}: {exc}")
                 self.log(f"{creator['name']}: {method} skipped - {exc}", "warn")
             except Exception as exc:
-                if self._context is None:
-                    raise
+                method_state = "failed"
+                if _target_closed(exc) or self._context is None or page.is_closed():
+                    raise BrowserUnavailable(f"Browser lost during {method}; stopping this run.") from exc
+                self._assert_browser(page, probe=True)
                 message = f"{method}: {type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
                 errors.append(message)
                 self.log(f"{creator['name']}: {message}", "error")
+            finally:
+                hooks.finish(method_state)
+                obs.timing(method, "total", method_started, kind="method", status=method_state)
         return found, notes, errors, ran
 
     def _has_confirmed(self, creator_id: str) -> bool:
@@ -402,6 +519,7 @@ class Runner:
 
     def _intervene(self, task_id: str, kind: str, message: str, resolved=None) -> str:
         """Pause until the operator decides, or `resolved()` turns true."""
+        intervention_started = time.perf_counter()
         self._decision.clear()
         self._decision_value = ""
         url = self._page.url if self._page else ""
@@ -440,6 +558,7 @@ class Runner:
         if decision in ("resume", "resolved"):
             tm.update_task(task_id, status=tm.RUNNING, error="")
         self.log(f"Intervention ended: {decision}")
+        obs.timing("workflow", kind, intervention_started, kind="operator_wait", status=decision)
         return decision
 
 
@@ -448,12 +567,23 @@ class _Hooks:
 
     def __init__(self, runner: Runner, task_id: str, method: str = "youtube") -> None:
         self.r, self.task_id, self.method = runner, task_id, method
+        self._step = ""
+        self._step_started = 0.0
 
     def step(self, name: str) -> None:
         self.check_stop()
+        self.finish()
+        self._step, self._step_started = name, time.perf_counter()
+        obs.bind(method=self.method, step=name)
         if self.r.current:
-            self.r.current.update(method=self.method, step=name)
+            self.r.current.update(method=self.method, step=name, step_started=time.time())
         tm.update_task(self.task_id, current_step=f"{self.method}: {name}")
+        self.log(f"Step started: {self.method} / {name}")
+
+    def finish(self, status="completed") -> None:
+        if self._step:
+            obs.timing(self.method, self._step, self._step_started, kind="step", status=status)
+            self._step = ""
 
     def record_usage(self, provider: str, event: str, cost_usd="") -> None:
         usage.record(provider, event, self.task_id, settings.profile_id, searches=1, cost_usd=cost_usd)
@@ -487,6 +617,7 @@ class _Hooks:
     def check_stop(self) -> None:
         if self.r._stop_requested:
             raise yt.StopRun("Stopped by operator")
+        self.r._assert_browser(self.r._page)
 
     def note_captcha(self, event: str, cost: str) -> None:
         usage.record(settings.captcha_provider, event, self.task_id, settings.profile_id,
@@ -498,6 +629,11 @@ def _session_file():
 
 
 def _load_session_check() -> dict | None:
+    saved = profiles.load_session()
+    if saved:
+        return saved
+    if settings.profile_id != os.environ.get("PROFILE_ID", "test"):
+        return None
     try:
         return json.loads(_session_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -505,4 +641,4 @@ def _load_session_check() -> dict | None:
 
 
 def _save_session_check(result: dict) -> None:
-    _session_file().write_text(json.dumps(result, indent=2), encoding="utf-8")
+    profiles.save_session(result)

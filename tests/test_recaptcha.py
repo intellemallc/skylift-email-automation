@@ -10,8 +10,16 @@ from discovery import recaptcha
 
 class RecaptchaTests(unittest.TestCase):
     def setUp(self):
+        from core import observability, model_service
+        for patcher in (patch.object(observability, "timing"), patch.object(model_service, "record", return_value="model_test")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.clock = 0.0
         self.page, self.hooks, self.anchor, self.challenge = Mock(), Mock(), Mock(), Mock()
+        sdk = patch.object(model_service, "_openai_completion",
+                           side_effect=lambda *args: self.page.request.post.return_value.json())
+        sdk.start()
+        self.addCleanup(sdk.stop)
         self.page.wait_for_timeout.side_effect = self.advance
         self.table, self.verify = Mock(), Mock()
         self.tables = Mock()
@@ -122,7 +130,7 @@ class RecaptchaTests(unittest.TestCase):
         self.verify.click.assert_called_once()
 
     def test_glm_response_clicks_tiles_6_7_9_with_delays_then_verify(self):
-        import captcha_ui
+        from core import model_service as captcha_ui
         events = []
         for index, tile in enumerate(self.tiles):
             tile.click.side_effect = lambda index=index, **kwargs: events.append((index + 1, self.clock))
@@ -134,7 +142,7 @@ class RecaptchaTests(unittest.TestCase):
                 patch.object(recaptcha, "capture_image_challenge", return_value="capture.png"), \
                 patch.object(recaptcha.random, "uniform", return_value=1.5) as pause, \
                 patch.object(captcha_ui, "preview", return_value={
-                    "prompt": "Find cars", "image_url": "data:image/png;base64,grid", "object": "cars"}):
+                    "prompt": "Find cars", "file": "capture_grid.png", "image_url": "data:image/png;base64,grid", "object": "cars"}):
             self.assertEqual(recaptcha.solve(self.page, self.hooks), "solved")
         self.assertEqual(events, [(6, 1.5), (7, 3.0), (9, 4.5), ("verify", 7.0)])
         self.assertEqual(pause.call_count, 4)
@@ -149,7 +157,7 @@ class RecaptchaTests(unittest.TestCase):
         self.verify.click.assert_not_called()
 
     def test_glm_thinking_then_final_box_clicks_5_6_8_and_verifies(self):
-        import captcha_ui
+        from core import model_service as captcha_ui
         events = []
         for index, tile in enumerate(self.tiles):
             tile.click.side_effect = lambda index=index, **kwargs: events.append(index + 1)
@@ -163,7 +171,7 @@ class RecaptchaTests(unittest.TestCase):
                 patch.object(recaptcha, "capture_image_challenge", return_value="capture.png"), \
                 patch.object(recaptcha.random, "uniform", return_value=1.5), \
                 patch.object(captcha_ui, "preview", return_value={
-                    "prompt": "Find bicycles", "image_url": "data:image/png;base64,grid", "object": "bicycles"}):
+                    "prompt": "Find bicycles", "file": "capture_grid.png", "image_url": "data:image/png;base64,grid", "object": "bicycles"}):
             self.assertEqual(recaptcha.solve(self.page, self.hooks), "solved")
         self.assertEqual(events, [5, 6, 8, "verify"])
 
@@ -226,6 +234,7 @@ class ChallengeScreenshotTests(unittest.TestCase):
             patch.object(recaptcha, "_frame", return_value=self.challenge),
             patch.object(recaptcha, "_images_ready", return_value=True),
             patch.object(recaptcha, "process_capture", self.process),
+            patch.object(recaptcha.obs, "timing"),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

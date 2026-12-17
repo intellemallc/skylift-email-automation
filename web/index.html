@@ -1,36 +1,42 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Email discovery</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='7' width='26' height='18' rx='3' fill='%231C2554'/%3E%3Cpath d='M4 9l12 9 12-9' stroke='%23F2B33D' stroke-width='2.5' fill='none'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap">
-  <link rel="stylesheet" href="/styles.css">
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-stamp" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="2" fill="#1C2554"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5" stroke="#F2B33D" stroke-width="2" stroke-linejoin="round"/></svg>
-      </span>
-      <h1>Email discovery</h1>
-    </div>
-    <nav class="nav" aria-label="Pages">
-      <a href="/" aria-current="page">Discovery</a>
-      <a href="/emails">Emails</a>
-      <a href="/automation-flow.html">How it works</a>
-    </nav>
-    <div class="topbar-meta">
-      <span class="chip" id="profile-chip">Profile: test</span>
-      <span class="chip" id="channel-chip">Chrome</span>
-    </div>
-  </header>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Discover | Creator desk</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/console.css"></head><body><header id="app-header"></header><main id="main" class="app-main" tabindex="-1">
+<header class="page-heading"><div><p class="eyebrow">Your workspace / Discovery</p><h1>Find your next connection.</h1><p>Add creators, start discovery, and review the emails it finds. Try one creator first to check your setup.</p></div><span class="page-tag" id="profile-chip">Loading profile</span></header>
+<ol class="journey" aria-label="Workflow"><li><a href="/settings"><span class="step-number">1</span>Set up workspace</a></li><li><a href="/" aria-current="step"><span class="step-number">2</span>Discover emails</a></li><li><a href="/emails"><span class="step-number">3</span>Review &amp; reach out</a></li></ol>
+<section class="next-action" aria-labelledby="next-title"><div><h2 id="next-title">Start with your workspace setup</h2><p id="next-description">Choose a profile and connect the services you want to use.</p></div><a class="btn" id="next-link" href="/settings">Go to setup</a></section>
+<div class="metrics" aria-label="Discovery summary"><div class="metric"><span>Creators added</span><strong id="metric-total">0</strong></div><div class="metric"><span>Waiting to run</span><strong id="metric-queued">0</strong></div><div class="metric"><span>Completed</span><strong id="metric-completed">0</strong></div><button type="button" class="metric metric-button" id="btn-view-emails" aria-controls="results-panel"><span>Emails found</span><strong id="metric-emails">0</strong><span class="metric-action">View saved emails &rarr;</span></button></div>
+<div class="workspace-grid"><section class="panel" id="add-creators" aria-labelledby="h-import">
+        <div class="section-title"><span class="step-number">A</span><div><h2 id="h-import">Add creators to your queue</h2><p>Nothing runs until you start discovery.</p></div></div>
+        <form class="add-form" id="add-form" novalidate>
+          <label for="add-name">Name</label>
+          <input id="add-name" name="name" autocomplete="off" placeholder="Marques Brownlee" required>
+          <label for="add-url">YouTube channel link</label>
+          <input id="add-url" name="youtube_url" autocomplete="off" inputmode="url"
+                 placeholder="https://www.youtube.com/@mkbhd" required>
+          <p class="form-error" id="add-error" role="alert" hidden></p>
+          <div class="actions">
+            <button class="btn btn-quiet" type="submit" data-run="">Add to queue</button>
+          </div>
+        </form>
+        <details style="margin-top:20px"><summary>Import several creators from a CSV</summary>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".csv,text/csv">
+          <span class="drop-main">Drop a CSV here or choose a file</span>
+          <span class="drop-sub">Columns: name, youtube_url (creator_id optional)</span>
+        </label>
+        <p class="import-result" id="import-result" hidden></p>
+        <a class="link" href="/sample.csv">Download a sample CSV</a>
+      </details></section><section class="panel run-controls" aria-labelledby="h-run">
+        <div class="section-title"><span class="step-number">B</span><div><h2 id="h-run">Start discovery</h2><p>Process the queue using your saved setup.</p></div></div><p class="help" id="methods-meter"></p><a class="link" href="/settings#discovery">Change methods</a><button class="btn btn-go" id="btn-run" disabled>Loading...</button><p class="help" id="run-hint" role="status">Checking queue...</p><details class="run-options"><summary>Run options</summary>
+        <div class="field-row">
+          <label for="limit">Process up to</label>
+          <input type="number" id="limit" min="1" placeholder="all" inputmode="numeric">
+          <span>creators</span>
+        </div>
+        <label class="check"><input type="checkbox" id="include-failed"> Retry failed creators too</label>
+        <div class="actions">
 
-  <main class="layout">
-    <section class="lane" id="lane" data-state="offline" aria-live="polite">
+          <button class="btn btn-quiet" id="btn-close-browser">Close browser</button>
+        </div>
+      </details></section><section class="lane full-width" id="lane" data-state="offline" aria-live="polite">
       <div class="lane-head">
         <span class="state-dot" aria-hidden="true"></span>
         <span class="lane-state" id="lane-state">Browser closed</span>
@@ -54,78 +60,11 @@
           <button class="btn btn-quiet" data-decide="stop">Stop run</button>
         </div>
       </div>
-    </section>
-
-    <aside class="rail">
-      <section class="panel" aria-labelledby="h-profile">
-        <h2 id="h-profile">Browser profile</h2>
-        <p class="help">Sign in to YouTube and add extensions in the setup browser, close it, then check that the session stuck.</p>
-        <dl class="facts" id="session-facts">
-          <div><dt>YouTube</dt><dd id="fact-signin">Not checked yet</dd></div>
-          <div><dt>Extensions</dt><dd id="fact-ext">Not checked yet</dd></div>
-        </dl>
-        <ul class="ext-list" id="ext-list"></ul>
-        <div class="actions">
-          <button class="btn" id="btn-setup">Open setup browser</button>
-          <button class="btn btn-quiet" id="btn-check">Check session</button>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="h-import">
-        <h2 id="h-import">Creators</h2>
-        <form class="add-form" id="add-form" novalidate>
-          <label for="add-name">Name</label>
-          <input id="add-name" name="name" autocomplete="off" placeholder="Marques Brownlee" required>
-          <label for="add-url">YouTube channel link</label>
-          <input id="add-url" name="youtube_url" autocomplete="off" inputmode="url"
-                 placeholder="https://www.youtube.com/@mkbhd" required>
-          <p class="form-error" id="add-error" role="alert" hidden></p>
-          <div class="actions">
-            <button class="btn btn-go" type="submit" data-run="1">Add and run</button>
-            <button class="btn btn-quiet" type="submit" data-run="">Add to queue</button>
-          </div>
-        </form>
-        <p class="or-rule"><span>or add many from a CSV</span></p>
-        <label class="drop" id="drop">
-          <input type="file" id="file" accept=".csv,text/csv">
-          <span class="drop-main">Drop a CSV here or choose a file</span>
-          <span class="drop-sub">Columns: name, youtube_url (creator_id optional)</span>
-        </label>
-        <p class="import-result" id="import-result" hidden></p>
-        <a class="link" href="/sample.csv">Download a sample CSV</a>
-      </section>
-
-      <section class="panel" aria-labelledby="h-run">
-        <h2 id="h-run">Run</h2>
-        <div class="field-row">
-          <label for="limit">Process up to</label>
-          <input type="number" id="limit" min="1" placeholder="all" inputmode="numeric">
-          <span>creators</span>
-        </div>
-        <label class="check"><input type="checkbox" id="include-failed"> Retry failed creators too</label>
-        <div class="select-row">
-          <label for="search-engine">Web search for websites and LinkedIn</label>
-          <select id="search-engine">
-            <option value="google">Google</option>
-            <option value="exa">Exa</option>
-            <option value="google,exa">Google, then Exa if nothing found</option>
-            <option value="exa,google">Exa, then Google if nothing found</option>
-            <option value="off">Off</option>
-          </select>
-        </div>
-        <div class="actions">
-          <button class="btn btn-go" id="btn-run">Start run</button>
-          <button class="btn btn-quiet" id="btn-close-browser">Close browser</button>
-        </div>
-        <p class="meter" id="methods-meter"></p>
-        <p class="meter" id="reveal-meter"></p>
-        <p class="meter" id="linkedin-usage-meter" aria-live="polite"></p>
-      </section>
-    </aside>
-
-    <section class="panel panel-wide" aria-labelledby="h-tasks">
+    </section></div>
+<section class="panel"><div class="panel-head"><div class="tabbar" data-tabs role="tablist" aria-label="Discovery records"><button id="queue-tab" role="tab" aria-controls="queue-panel" aria-selected="true">Creator queue <span id="queue-count" class="count">0</span></button><button id="results-tab" role="tab" aria-controls="results-panel" aria-selected="false" tabindex="-1">Found emails <span id="results-count" class="count">0</span></button></div><div class="actions" style="margin-top:0"><button class="btn btn-quiet btn-small" type="button" id="btn-refresh-records">Refresh</button><a class="link" href="/download/results.csv">Export emails</a></div></div><p class="help" id="records-status" role="status" style="margin-bottom:14px">Loading saved email results...</p>
+<div id="queue-panel" role="tabpanel" aria-labelledby="queue-tab">
       <div class="panel-head">
-        <h2 id="h-tasks">Tasks</h2>
+        <p class="help">Follow each creator and retry failed attempts from their row.</p>
         <div class="filters" id="filters" role="tablist" aria-label="Filter tasks by status"></div>
       </div>
       <div class="table-wrap">
@@ -135,35 +74,21 @@
         </table>
         <p class="empty" id="tasks-empty">No creators yet. Drop a CSV in the Creators panel to queue them.</p>
       </div>
-    </section>
-
-    <section class="panel panel-wide" aria-labelledby="h-results">
+    </div><div id="results-panel" role="tabpanel" aria-labelledby="results-tab" hidden>
       <div class="panel-head">
-        <h2 id="h-results">Emails found</h2>
-        <div class="downloads">
-          <span>Download</span>
-          <a class="link" href="/download/results.csv">results</a>
-          <a class="link" href="/download/tasks.csv">tasks</a>
-          <a class="link" href="/download/usage.csv">usage</a>
-          <a class="link" href="/download/input.csv">input</a>
-        </div>
+        <p class="help">Review sources and identity matches before reaching out.</p>
+        <a class="btn btn-quiet btn-small" href="/emails">Continue to outreach</a>
       </div>
       <div class="table-wrap">
         <table class="grid" id="results-table">
           <thead><tr><th>Creator</th><th>Email</th><th>Where it was found</th><th>Identity</th><th>Verification</th><th>Delivery</th></tr></thead>
           <tbody></tbody>
         </table>
-        <p class="empty" id="results-empty">Emails show up here as creators are processed.</p>
+        <p class="empty" id="results-empty">No emails saved yet. Results appear here when discovery finds them. This list is separate from outreach recipients.</p>
       </div>
-    </section>
-
-    <details class="panel panel-wide log" id="log-panel">
-      <summary><h2>Activity</h2><span class="log-last" id="log-last"></span></summary>
+    </div></section><details class="panel log" id="log-panel">
+      <summary><h2>Recent activity</h2><span class="log-last" id="log-last"></span></summary>
       <ol class="log-lines" id="log-lines"></ol>
-    </details>
-  </main>
-
-  <div class="toast" id="toast" role="status" aria-live="assertive" hidden></div>
-  <script src="/app.js"></script>
-</body>
-</html>
+    <div class="actions"><a class="link" href="/observability">Full activity &amp; timing</a></div></details>
+<details class="panel"><summary>Usage &amp; browser details</summary><p class="meter" id="reveal-meter"></p><p class="meter" id="linkedin-usage-meter"></p><p class="meter" id="channel-chip"></p><div class="actions"><a class="link" href="/settings">Manage profile</a><a class="link" href="/download/tasks.csv">Export queue</a><a class="link" href="/download/usage.csv">Export usage</a></div></details>
+</main><div class="toast" id="toast" role="status" aria-live="polite" hidden></div><script src="/console.js"></script><script src="/app.js"></script></body></html>

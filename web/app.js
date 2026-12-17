@@ -6,7 +6,7 @@ const $ = (sel) => document.querySelector(sel);
 const METHOD_LABEL = { youtube: "YouTube channel", direct_search: "Websites and search", linkedin: "LinkedIn" };
 const STATUS_ORDER = ["all", "queued", "running", "paused", "completed", "failed"];
 const STATE_LABEL = {
-  offline: "Browser closed",
+  offline: "No run in progress",
   idle: "Browser open, waiting",
   busy: "Working",
   paused: "Waiting for you",
@@ -40,7 +40,10 @@ const IDENTITY_LABEL = {
 let status = null;
 let filter = "all";
 let lastCountsKey = "";
-let lastLogCount = -1;
+let lastLogCount = "";
+let lastTablesRefresh = 0;
+let lastTablesKey = "";
+let recordsViewChosen = false;
 
 // ------------------------------------------------------------------ api
 
@@ -149,6 +152,8 @@ function renderLane(s) {
     $("#lane-timer").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   } else {
     delete lane.dataset.running;
+    $("#steps").replaceChildren();
+    delete $("#steps").dataset.key;
     $("#lane-timer").textContent = "";
     if (s.state === "error") {
       title.textContent = "The browser stopped";
@@ -186,7 +191,7 @@ function renderLane(s) {
     }
   } else if (renderLane.alerted) {
     renderLane.alerted = false;
-    document.title = "Email discovery";
+    document.title = "Discover | Creator desk";
   }
 }
 
@@ -194,47 +199,22 @@ function renderLane(s) {
 
 function renderRail(s) {
   const setupOpen = s.state === "setup";
-  const setupBtn = $("#btn-setup");
-  setupBtn.textContent = setupOpen ? "Close setup browser" : "Open setup browser";
-  setupBtn.disabled = s.run_active;
-  $("#btn-check").disabled = s.run_active || setupOpen;
-
-  const chk = s.session_check;
-  const signin = $("#fact-signin");
-  const ext = $("#fact-ext");
-  const list = $("#ext-list");
-  list.replaceChildren();
-  if (chk) {
-    const v = chk.youtube_signed_in;
-    signin.textContent = v === true ? "Signed in" : v === false ? "Signed out" : "Couldn't tell";
-    signin.className = v === true ? "yes" : v === false ? "no" : "";
-    const n = chk.extensions.length;
-    const running = chk.extensions.filter((e) => e.running).length;
-    ext.textContent = n ? `${running} of ${n} running` : "None installed";
-    ext.className = "";
-    for (const e of chk.extensions) {
-      list.append(el("li", { class: e.running ? "running" : "", title: e.id },
-        el("span", { text: e.name }), el("span", { class: "ver", text: e.version })));
-    }
-    signin.title = ext.title = `Checked ${ago(chk.checked_at)}`;
-  }
-
   const runBtn = $("#btn-run");
   if (s.run_active) {
     runBtn.textContent = s.stop_requested ? "Stopping…" : "Stop run";
     runBtn.className = "btn btn-stop";
     runBtn.disabled = s.stop_requested;
   } else {
-    runBtn.textContent = "Start run";
+    runBtn.textContent = "Start discovery";
     runBtn.className = "btn btn-go";
-    runBtn.disabled = setupOpen;
+    runBtn.disabled = setupOpen || !(s.methods || []).length || !(s.counts.queued + s.counts.paused + (document.querySelector("#include-failed").checked ? s.counts.failed : 0));
   }
   $("#btn-close-browser").disabled = s.run_active || !["idle", "error", "paused"].includes(s.state);
 
   const methods = (s.methods || []).map((m) => METHOD_LABEL[m] || humanize(m));
   $("#methods-meter").textContent = methods.length
-    ? `Methods, in order: ${methods.join(", ")}. Change them with METHOD_* in .env.`
-    : "Every method is switched off. Turn one on with METHOD_* in .env.";
+    ? `Methods: ${methods.join(" / ")}.`
+    : "Every method is switched off. Choose methods in Setup.";
   const usageCount = (provider, event) => (s.usage || [])
     .find((row) => row.provider === provider && row.event === event)?.count || 0;
   $("#linkedin-usage-meter").textContent = "Extension totals: " +
@@ -272,8 +252,20 @@ function renderFilters(counts) {
 }
 
 async function refreshTables() {
-  const [tasks, results] = await Promise.all([api("/api/tasks"), api("/api/results")]);
+  const [tasks, results] = await Promise.all([api("/api/tasks"), api("/api/results")]).catch(error => {
+    $("#records-status").textContent = `Could not load saved emails: ${error.message}. Use Refresh to retry.`;
+    $("#records-status").classList.add("bad-text");
+    throw error;
+  });
   const currentId = status && status.current ? status.current.task_id : null;
+  // Reveal existing results on arrival without moving the page or overriding
+  // an operator who explicitly chose the queue during this visit.
+  if (results.length && !status?.run_active && !recordsViewChosen) $("#results-tab").click();
+  const tableKey = JSON.stringify([tasks, results, currentId, filter]);
+  lastTablesRefresh = Date.now();
+  $("#records-status").classList.remove("bad-text");
+  $("#records-status").textContent = `${results.length} saved email${results.length === 1 ? "" : "s"}. Results refresh automatically.`;
+  if (tableKey === lastTablesKey) return;
 
   const tbody = $("#tasks-table tbody");
   tbody.replaceChildren();
@@ -300,13 +292,16 @@ async function refreshTables() {
   $("#tasks-empty").hidden = shown.length > 0;
   $("#tasks-empty").textContent = tasks.length
     ? "No tasks with this status."
-    : "No creators yet. Drop a CSV in the Creators panel to queue them.";
+    : "No creators yet. Add your first creator above, or import a CSV.";
 
   const rbody = $("#results-table tbody");
   rbody.replaceChildren();
   for (const r of results) {
-    const sources = r.source.split(";").map((x) => SOURCE_LABEL[x] || humanize(x)).join(", ");
-    const evidence = el("a", { class: "link", text: sources, href: r.source_url.split(";")[0], target: "_blank", rel: "noopener noreferrer" });
+    const sources = (r.source || "").split(";").map((x) => SOURCE_LABEL[x] || humanize(x)).join(", ");
+    const sourceUrl = (r.source_url || "").split(";")[0];
+    const evidence = sourceUrl
+      ? el("a", { class: "link", text: sources || "View source", href: sourceUrl, target: "_blank", rel: "noopener noreferrer" })
+      : el("span", { text: sources || "Source not recorded" });
     rbody.append(el("tr", {},
       el("td", { class: "who", text: r.name || r.creator_id }),
       el("td", { class: "email", text: r.email }),
@@ -316,16 +311,21 @@ async function refreshTables() {
       el("td", { text: humanize(r.delivery_status) })));
   }
   $("#results-empty").hidden = results.length > 0;
+  $("#metric-emails").textContent = results.length;
+  $("#results-count").textContent = results.length;
+  if (status) renderGuidance(status, results.length);
+  lastTablesKey = tableKey;
 }
 
 async function refreshLogs() {
   const logs = await api("/api/logs");
-  if (logs.length === lastLogCount) return;
-  lastLogCount = logs.length;
+  const logKey = logs.at(-1)?.event_id || String(logs.length);
+  if (logKey === lastLogCount) return;
+  lastLogCount = logKey;
   const box = $("#log-lines");
   const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
   box.replaceChildren(...logs.map((l) =>
-    el("li", { class: l.level }, el("time", { text: l.t }), el("span", { text: l.msg }))));
+    el("li", { class: l.level }, el("time", { text: l.timestamp ? new Date(l.timestamp).toLocaleTimeString() : l.t }), el("span", { text: l.msg }))));
   if (stick) box.scrollTop = box.scrollHeight;
   const last = logs[logs.length - 1];
   $("#log-last").textContent = last ? last.msg : "";
@@ -337,11 +337,13 @@ async function refreshStatus() {
   status = await api("/api/status");
   renderLane(status);
   renderRail(status);
+  renderGuidance(status);
   const key = JSON.stringify(status.counts) + (status.current ? status.current.step + status.current.task_id : "");
-  if (key !== lastCountsKey) {
-    lastCountsKey = key;
-    renderFilters(status.counts);
+  if (key !== lastCountsKey || Date.now() - lastTablesRefresh >= 3000) {
+    if (key !== lastCountsKey) renderFilters(status.counts);
     await refreshTables();
+    // A failed fetch must not suppress the next poll's attempt to load results.
+    lastCountsKey = key;
   }
 }
 
@@ -350,7 +352,7 @@ async function tick() {
     await refreshStatus();
     await refreshLogs();
   } catch (err) {
-    $("#lane-state").textContent = "Dashboard can't reach the app. Is `uv run main.py` still running?";
+    $("#lane-state").textContent = `Could not refresh dashboard: ${err.message}`;
     $("#lane").dataset.state = "error";
   }
   setTimeout(tick, status && (status.run_active || status.state === "busy") ? 1000 : 2000);
@@ -433,13 +435,6 @@ drop.addEventListener("drop", (e) => {
   importFile(e.dataTransfer.files[0]);
 });
 
-$("#btn-setup").addEventListener("click", (e) => {
-  const open = status && status.state === "setup";
-  act(e.currentTarget, () => post(open ? "/api/setup-browser/close" : "/api/setup-browser/open"),
-    open ? "Setup browser closed" : "Setup browser opened");
-});
-$("#btn-check").addEventListener("click", (e) =>
-  act(e.currentTarget, () => post("/api/session-check"), "Checking the session in the automation browser"));
 $("#btn-close-browser").addEventListener("click", (e) =>
   act(e.currentTarget, () => post("/api/browser/close"), "Browser closed"));
 $("#btn-run").addEventListener("click", (e) => {
@@ -454,24 +449,36 @@ $("#btn-run").addEventListener("click", (e) => {
 document.querySelectorAll("[data-decide]").forEach((b) =>
   b.addEventListener("click", () => act(b, () => post("/api/decide", { decision: b.dataset.decide }))));
 
-// ------------------------------------------------------------------ web search setting
-
-async function loadSettings() {
-  try {
-    const cfg = await api("/api/settings");
-    const sel = $("#search-engine");
-    sel.value = cfg.search_engine;
-    if (!cfg.exa_key_set) {
-      for (const o of sel.options) if (o.value.includes("exa")) o.textContent += " (needs EXA_API_KEY)";
-    }
-  } catch (err) { /* keep the default */ }
+// Configuration is managed once, on Setup.
+document.querySelector("#include-failed").addEventListener("change", () => { if (status) renderRail(status); });
+for (const id of ["#queue-tab", "#results-tab"]) {
+  $(id).addEventListener("click", () => { recordsViewChosen = true; });
+  $(id).addEventListener("keydown", event => {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) recordsViewChosen = true;
+  });
 }
-$("#search-engine").addEventListener("change", async (e) => {
-  try {
-    await post("/api/settings", { search_engine: e.target.value });
-    toast(`Web search: ${e.target.options[e.target.selectedIndex].text}`);
-  } catch (err) { toast(err.message, true); }
+$("#btn-view-emails").addEventListener("click", () => {
+  $("#results-tab").click();
+  $("#results-panel").scrollIntoView({block:"start"});
+  $("#results-tab").focus({preventScroll:true});
 });
-
-loadSettings();
+$("#btn-refresh-records").addEventListener("click", event =>
+  act(event.currentTarget, () => refreshTables()));
 tick();
+
+function renderGuidance(s, emailCount) {
+  if (emailCount !== undefined) renderGuidance.emailCount = emailCount;
+  const counts = s.counts, waiting = counts.queued + counts.paused;
+  for (const [id,value] of [["metric-total",counts.total],["metric-queued",waiting],["metric-completed",counts.completed],["queue-count",counts.total]]) document.getElementById(id).textContent = value || 0;
+  let title, description, label, href;
+  if (s.run_active) { title="Discovery is running"; description="Watch the current creator below. You can stop after the current step."; label="View activity"; href="/observability"; }
+  else if (s.state === "setup") { title="Finish your browser setup"; description="Close the setup browser, then check the session in Setup."; label="Finish setup"; href="/settings#accounts"; }
+  else if (!s.session_check) { title="First, check your workspace setup"; description="Choose your profile and check its browser session. You can still add creators below."; label="Check setup"; href="/settings"; }
+  else if (!counts.total) { title="Your next step: add a creator"; description="Enter a name and YouTube channel below, or import a CSV."; label="Add first creator"; href="#add-creators"; }
+  else if (waiting) { title=`${waiting} creator${waiting===1?" is":"s are"} ready to run`; description="Review your discovery methods, then use Start discovery."; label="Review run settings"; href="#h-run"; }
+  else if (counts.failed) { title=`${counts.failed} creator${counts.failed===1?" needs":"s need"} a retry`; description="Open the failed creator's details in the queue. Retry after resolving the issue."; label="Review queue"; href="#queue-panel"; }
+  else if (renderGuidance.emailCount) { title="Your results are ready to review"; description="Open Found emails below, or continue to Outreach to review recipients."; label="Continue to outreach"; href="/emails"; }
+  else { title="Your queue has finished"; description="No emails were found. Review activity for details or add more creators."; label="Review activity"; href="/observability"; }
+  $("#next-title").textContent=title; $("#next-description").textContent=description; $("#next-link").textContent=label; $("#next-link").href=href;
+  $("#run-hint").textContent=s.run_active ? "You can stop after the current step." : s.state==="setup" ? "Close the setup browser before starting." : !(s.methods||[]).length ? "Choose at least one discovery method in Setup." : waiting ? "The browser opens on this computer when you start." : counts.failed ? "Retry a creator below, or enable Include failed creators in Run options." : "Add a creator to enable discovery.";
+}

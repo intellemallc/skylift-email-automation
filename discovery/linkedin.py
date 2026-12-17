@@ -16,6 +16,7 @@ import re
 import time
 
 from config import settings
+from core import observability as obs
 from core import browser_manager as bm
 from discovery import common as c
 
@@ -272,10 +273,11 @@ def _pace(page, hooks, before: str) -> None:
         return
     seconds = random.uniform(max(0.0, low), high)
     hooks.log(f"LinkedIn: waiting {seconds:.1f}s before {before}")
-    end = time.time() + seconds
-    while time.time() < end:
-        hooks.check_stop()  # Stop still works during the pause
-        page.wait_for_timeout(min(250, max(1, int((end - time.time()) * 1000))))
+    with obs.span("linkedin", "pacing", kind="wait", detail=before):
+        end = time.time() + seconds
+        while time.time() < end:
+            hooks.check_stop()  # Stop still works during the pause
+            page.wait_for_timeout(min(250, max(1, int((end - time.time()) * 1000))))
 
 
 def discover(page, creator: dict, hooks, yt_evidence: dict | None) -> dict:

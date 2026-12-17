@@ -7,6 +7,12 @@ from discovery import linkedin as li
 
 
 class LinkedInTests(unittest.TestCase):
+    def setUp(self):
+        from core import observability
+        patcher = patch.object(observability, "timing")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_https_contactout_frame_is_attributed(self):
         self.assertEqual(li._source_for("https://contactout.com/extension/app/?source=sidebar", {}),
                          "linkedin_contactout")

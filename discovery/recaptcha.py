@@ -14,6 +14,7 @@ from uuid import uuid4
 from playwright.sync_api import Error as PlaywrightError
 
 from config import settings
+from core import observability as obs
 from core.captcha_solver import SolverError, grid_clicks
 from core.capture_processing import process_capture
 from core import glm_solver
@@ -63,7 +64,8 @@ def capture_image_challenge(page, hooks, seen: set[str]) -> str | None:
         frame_element = challenge.frame_element()
         frame_box = frame_element.bounding_box()
         grid_box = table.bounding_box()
-        image = frame_element.screenshot(type="png", timeout=5000)
+        with obs.span("capture", "screenshot"):
+            image = frame_element.screenshot(type="png", timeout=5000)
         directory = settings.data_dir / "captcha" / "youtube"
         directory.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
@@ -227,7 +229,8 @@ def solve(page, hooks) -> str:
             if "rc-imageselect-tileselected" not in (cell.get_attribute("class") or ""):
                 pause = random.uniform(1.0, 2.0)
                 hooks.log(f"CAPTCHA: waiting {pause:.1f}s before clicking tile {index + 1}")
-                wait(pause)
+                with obs.span("youtube", "tile_delay", kind="wait"):
+                    wait(pause)
                 if time.monotonic() >= deadline:
                     return "timeout"
                 cell.click(timeout=5000)
@@ -241,7 +244,8 @@ def solve(page, hooks) -> str:
             return "verify_unavailable"
         pause = random.uniform(1.0, 2.0)
         hooks.log(f"CAPTCHA: waiting {pause:.1f}s before Verify")
-        wait(pause)
+        with obs.span("youtube", "verify_delay", kind="wait"):
+            wait(pause)
         if time.monotonic() >= deadline:
             return "timeout"
         verify.click(timeout=5000)
