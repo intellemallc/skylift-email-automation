@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email discovery</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='7' width='26' height='18' rx='3' fill='%231C2554'/%3E%3Cpath d='M4 9l12 9 12-9' stroke='%23F2B33D' stroke-width='2.5' fill='none'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-stamp" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="2" fill="#1C2554"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5" stroke="#F2B33D" stroke-width="2" stroke-linejoin="round"/></svg>
+      </span>
+      <h1>Email discovery</h1>
+    </div>
+    <nav class="nav" aria-label="Pages">
+      <a href="/" aria-current="page">Discovery</a>
+      <a href="/emails">Emails</a>
+      <a href="/automation-flow.html">How it works</a>
+    </nav>
+    <div class="topbar-meta">
+      <span class="chip" id="profile-chip">Profile: test</span>
+      <span class="chip" id="channel-chip">Chrome</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="lane" id="lane" data-state="offline" aria-live="polite">
+      <div class="lane-head">
+        <span class="state-dot" aria-hidden="true"></span>
+        <span class="lane-state" id="lane-state">Browser closed</span>
+        <span class="lane-timer" id="lane-timer"></span>
+      </div>
+
+      <div class="lane-body" id="lane-body">
+        <p class="lane-title" id="lane-title">Nothing running</p>
+        <p class="lane-sub" id="lane-sub">Import creators, then start a run. The browser opens on your screen so you can watch it work.</p>
+      </div>
+
+      <ol class="steps" id="steps" aria-label="Discovery methods for the current creator"></ol>
+
+      <div class="intervention" id="intervention" hidden>
+        <p class="iv-kind" id="iv-kind">Needs you</p>
+        <p class="iv-message" id="iv-message"></p>
+        <p class="iv-hint" id="iv-hint">Do it in the browser window. This is picked up automatically once it's solved.</p>
+        <div class="iv-actions">
+          <button class="btn btn-hold" data-decide="resume">I've done it, continue</button>
+          <button class="btn btn-quiet" data-decide="skip">Skip this step</button>
+          <button class="btn btn-quiet" data-decide="stop">Stop run</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="rail">
+      <section class="panel" aria-labelledby="h-profile">
+        <h2 id="h-profile">Browser profile</h2>
+        <p class="help">Sign in to YouTube and add extensions in the setup browser, close it, then check that the session stuck.</p>
+        <dl class="facts" id="session-facts">
+          <div><dt>YouTube</dt><dd id="fact-signin">Not checked yet</dd></div>
+          <div><dt>Extensions</dt><dd id="fact-ext">Not checked yet</dd></div>
+        </dl>
+        <ul class="ext-list" id="ext-list"></ul>
+        <div class="actions">
+          <button class="btn" id="btn-setup">Open setup browser</button>
+          <button class="btn btn-quiet" id="btn-check">Check session</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="h-import">
+        <h2 id="h-import">Creators</h2>
+        <form class="add-form" id="add-form" novalidate>
+          <label for="add-name">Name</label>
+          <input id="add-name" name="name" autocomplete="off" placeholder="Marques Brownlee" required>
+          <label for="add-url">YouTube channel link</label>
+          <input id="add-url" name="youtube_url" autocomplete="off" inputmode="url"
+                 placeholder="https://www.youtube.com/@mkbhd" required>
+          <p class="form-error" id="add-error" role="alert" hidden></p>
+          <div class="actions">
+            <button class="btn btn-go" type="submit" data-run="1">Add and run</button>
+            <button class="btn btn-quiet" type="submit" data-run="">Add to queue</button>
+          </div>
+        </form>
+        <p class="or-rule"><span>or add many from a CSV</span></p>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".csv,text/csv">
+          <span class="drop-main">Drop a CSV here or choose a file</span>
+          <span class="drop-sub">Columns: name, youtube_url (creator_id optional)</span>
+        </label>
+        <p class="import-result" id="import-result" hidden></p>
+        <a class="link" href="/sample.csv">Download a sample CSV</a>
+      </section>
+
+      <section class="panel" aria-labelledby="h-run">
+        <h2 id="h-run">Run</h2>
+        <div class="field-row">
+          <label for="limit">Process up to</label>
+          <input type="number" id="limit" min="1" placeholder="all" inputmode="numeric">
+          <span>creators</span>
+        </div>
+        <label class="check"><input type="checkbox" id="include-failed"> Retry failed creators too</label>
+        <div class="select-row">
+          <label for="search-engine">Web search for websites and LinkedIn</label>
+          <select id="search-engine">
+            <option value="google">Google</option>
+            <option value="exa">Exa</option>
+            <option value="google,exa">Google, then Exa if nothing found</option>
+            <option value="exa,google">Exa, then Google if nothing found</option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+        <div class="actions">
+          <button class="btn btn-go" id="btn-run">Start run</button>
+          <button class="btn btn-quiet" id="btn-close-browser">Close browser</button>
+        </div>
+        <p class="meter" id="methods-meter"></p>
+        <p class="meter" id="reveal-meter"></p>
+        <p class="meter" id="linkedin-usage-meter" aria-live="polite"></p>
+      </section>
+    </aside>
+
+    <section class="panel panel-wide" aria-labelledby="h-tasks">
+      <div class="panel-head">
+        <h2 id="h-tasks">Tasks</h2>
+        <div class="filters" id="filters" role="tablist" aria-label="Filter tasks by status"></div>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="tasks-table">
+          <thead><tr><th>Creator</th><th>Status</th><th>Step</th><th class="num">Tries</th><th class="num">Emails</th><th>Updated</th><th>Note</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="empty" id="tasks-empty">No creators yet. Drop a CSV in the Creators panel to queue them.</p>
+      </div>
+    </section>
+
+    <section class="panel panel-wide" aria-labelledby="h-results">
+      <div class="panel-head">
+        <h2 id="h-results">Emails found</h2>
+        <div class="downloads">
+          <span>Download</span>
+          <a class="link" href="/download/results.csv">results</a>
+          <a class="link" href="/download/tasks.csv">tasks</a>
+          <a class="link" href="/download/usage.csv">usage</a>
+          <a class="link" href="/download/input.csv">input</a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="results-table">
+          <thead><tr><th>Creator</th><th>Email</th><th>Where it was found</th><th>Identity</th><th>Verification</th><th>Delivery</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="empty" id="results-empty">Emails show up here as creators are processed.</p>
+      </div>
+    </section>
+
+    <details class="panel panel-wide log" id="log-panel">
+      <summary><h2>Activity</h2><span class="log-last" id="log-last"></span></summary>
+      <ol class="log-lines" id="log-lines"></ol>
+    </details>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="assertive" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

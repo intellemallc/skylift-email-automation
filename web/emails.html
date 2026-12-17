@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emails</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='7' width='26' height='18' rx='3' fill='%231C2554'/%3E%3Cpath d='M4 9l12 9 12-9' stroke='%23F2B33D' stroke-width='2.5' fill='none'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-stamp" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="2" fill="#1C2554"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5" stroke="#F2B33D" stroke-width="2" stroke-linejoin="round"/></svg>
+      </span>
+      <h1>Email discovery</h1>
+    </div>
+    <nav class="nav" aria-label="Pages">
+      <a href="/">Discovery</a>
+      <a href="/emails" aria-current="page">Emails</a>
+      <a href="/automation-flow.html">How it works</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="ledger" aria-labelledby="h-ledger">
+      <h2 id="h-ledger" class="sr">Delivery summary</h2>
+      <div class="ledger-row" id="ledger"></div>
+      <p class="ledger-note">No bounce doesn't prove the mailbox exists or that the creator reads it. Bounces usually arrive within minutes, sometimes a day later.</p>
+    </section>
+
+    <aside class="rail">
+      <section class="panel" aria-labelledby="h-gmail">
+        <h2 id="h-gmail">Gmail</h2>
+        <p class="help" id="gmail-state">Checking…</p>
+        <div class="actions">
+          <button class="btn" id="btn-connect">Connect Gmail</button>
+          <button class="btn btn-quiet" id="btn-bounces">Check bounces</button>
+        </div>
+        <p class="meter" id="gmail-meter"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="h-add">
+        <h2 id="h-add">Add addresses</h2>
+        <form class="add-form" id="add-form" novalidate>
+          <label for="add-text">One or more addresses</label>
+          <textarea id="add-text" rows="4" placeholder="biz@creator.com, team@studio.co"></textarea>
+          <label for="add-name">Creator name (optional)</label>
+          <input id="add-name" autocomplete="off" placeholder="Used for {name} in your message">
+          <p class="form-error" id="add-error" role="alert" hidden></p>
+          <p class="form-ok" id="add-ok" role="status" hidden></p>
+          <div class="actions">
+            <button class="btn btn-go" type="submit" id="btn-add">Add and check</button>
+            <button class="btn btn-quiet" type="button" id="btn-import">Add emails from Discovery</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="h-compose">
+        <h2 id="h-compose">Message</h2>
+        <form class="add-form" id="compose" novalidate>
+          <p class="help">Ready to send. Edit anything you like; changes are saved.</p>
+          <label for="sender">Your name (signs the email)</label>
+          <input id="sender" autocomplete="name" placeholder="Saeed Ahmad">
+          <label for="subject">Subject</label>
+          <input id="subject" autocomplete="off">
+          <label for="body">Message</label>
+          <textarea id="body" rows="12"></textarea>
+          <p class="drop-sub">{first_name|there} becomes the creator's first name, or "there" if unknown. {name}, {email} and {sender_name} work too.</p>
+          <label class="check"><input type="checkbox" id="resend"> Send again to addresses already sent</label>
+          <p class="form-error" id="compose-error" role="alert" hidden></p>
+          <div class="actions">
+            <button class="btn btn-go" type="submit" id="btn-send">Send</button>
+            <button class="btn btn-quiet" type="button" id="btn-reset">Use the original text</button>
+            <button class="btn btn-quiet" type="button" id="btn-stop-send" hidden>Stop sending</button>
+          </div>
+          <p class="meter" id="send-target"></p>
+          <p class="meter" id="outbox-meter"></p>
+        </form>
+      </section>
+    </aside>
+
+    <section class="panel panel-wide" aria-labelledby="h-list">
+      <div class="panel-head">
+        <h2 id="h-list">Addresses</h2>
+        <div class="filters" id="filters" role="tablist" aria-label="Filter by delivery status"></div>
+      </div>
+      <div class="bulk" id="bulk">
+        <span id="bulk-count">Nothing selected</span>
+        <button class="btn btn-quiet btn-small" data-bulk="approve">Approve</button>
+        <button class="btn btn-quiet btn-small" data-bulk="unapprove">Unapprove</button>
+        <button class="btn btn-quiet btn-small" data-bulk="recheck">Check again</button>
+        <button class="btn btn-quiet btn-small" data-bulk="remove">Remove</button>
+        <a class="link" href="/download/emails.csv">Download emails.csv</a>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="emails-table">
+          <thead><tr>
+            <th><input type="checkbox" id="select-all" aria-label="Select all shown"></th>
+            <th>Email</th><th>Creator</th><th>Domain check</th><th>Approved</th>
+            <th>Delivery</th><th>Why</th><th>Sent</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="empty" id="emails-empty">No addresses yet. Add some on the right, or bring in the ones Discovery found.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="confirm" id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title">Send emails?</h2>
+      <p id="confirm-text"></p>
+      <ul class="skip-list" id="confirm-skipped"></ul>
+      <div class="actions">
+        <button class="btn btn-go" value="send" id="confirm-send">Send</button>
+        <button class="btn btn-quiet" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="assertive" hidden></div>
+  <script src="/emails.js"></script>
+</body>
+</html>

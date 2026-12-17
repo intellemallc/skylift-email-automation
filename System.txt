@@ -1,0 +1,215 @@
+EMAIL DISCOVERY & VERIFICATION AUTOMATION
+5-Phase Development Plan
+
+1. PROJECT OBJECTIVE
+
+Build a system that automates the client's existing email discovery workflow
+for YouTube creators using browser automation, existing extensions, search APIs,
+and email verification. Start with a small working prototype and scale later.
+
+Input: Creator name and YouTube channel URL.
+Output: Discovered email addresses, their sources, and verification status.
+
+Use Python, Playwright, CSV files, and a lightweight dashboard. Do not introduce
+PostgreSQL, Supabase, Redis, Celery, or a complex infrastructure in the PoC.
+
+2. DEVELOPMENT PHASES
+
+PHASE 1: Single Browser Automation & Session Setup
+
+Goal: Establish a working browser automation foundation.
+
+- Set up Python, Playwright, and a headed Chromium browser.
+- Create one dedicated test browser profile with persistent session storage.
+- Allow the user to sign in manually and install required extensions where supported.
+- Confirm that login sessions and extensions persist after browser restarts.
+- Read creator names and YouTube URLs from a CSV file.
+- Open the YouTube channel, navigate to its public information, and collect
+  available business contact information through permitted access methods.
+- Test basic navigation and extraction on a few sample records.
+- Record task status, errors, and results in CSV files.
+
+Deliverable: One working headed browser with persistent login and basic CSV-based
+email discovery.
+
+PHASE 2: Multi-Profile Task Management & Extension Integration
+
+Goal: Run multiple independent browsers and manage their workload.
+
+- Add two authorized production browser profiles, alongside the test profile.
+- Keep each profile's browser storage and login session separate.
+- Configure ContactOut and SalesQL for authorized usage. Test extension
+  compatibility and permitted automation; use official APIs or manual handoffs
+  if automated extension interactions are unsupported or prohibited.
+- Create one parent task for each creator record. Assign tasks to available workers.
+- Track browser status: idle, busy, paused, offline, or error.
+- Track searches attempted, successful lookups, credits consumed, and remaining
+  authorized credits for each provider and account.
+- 
+- Use configurable request pacing, timeouts, and retry backoff.
+- Save progress after each step so interrupted tasks can resume.
+
+Deliverable: Three headed browser profiles (one test and two production), a
+CSV-backed task queue, and working usage tracking. Prepare for five authorized
+production profiles later, without hardcoding the worker count.
+
+PHASE 3: Email Discovery & Search Integrations
+
+Goal: Combine the existing discovery methods into a single pipeline.
+
+Implement the following as independent modules:
+
+A. YouTube: Find publicly available business contact information from the
+   channel and linked websites. Pause when manual access is required.
+B. LinkedIn: Identify relevant public professional profiles through permitted
+   search methods; use authorized ContactOut/SalesQL integrations as available.
+C. Direct search: Search for official websites, contact pages, and publicly
+   listed business emails using the creator name and YouTube URL.
+D. Exa API: Add contextual web search with configurable usage and cost limits.
+E. OpenAI API: Use a configurable web-search-capable model as an optional fallback
+   for contextual search and identity matching. Track calls and costs.
+F. Email guessing: Generate up to 3-4 candidate business email patterns only
+   when a relevant business domain and naming pattern are supported by evidence.
+   Mark these as inferred, not verified, and never automatically approve them.
+
+- Make search methods individually configurable and track their results.
+- Deduplicate email addresses and retain their source URL and discovery method.
+- Use low-cost methods first and call paid services only when necessary.
+- Stop discovery when a sufficiently reliable business contact is found, unless
+  the operator explicitly requests additional sources.
+- Do not treat an email as belonging to a creator solely because the name matches.
+
+Deliverable: A unified discovery pipeline with multiple sources, fallback logic,
+source tracking, and consolidated email candidates.
+
+PHASE 4: Email Verification & Gmail Integration
+
+Goal: Determine whether discovered addresses are suitable for business outreach.
+
+- Normalize and deduplicate email candidates before verification.
+- Check email format and domain mail configuration; use an authorized email
+  verification API for mailbox-level checks when available.
+- Integrate the Gmail API using OAuth for an authorized mailbox.
+- Read sent messages and incoming delivery-status notifications. Match bounce
+  notifications to the corresponding recipient and sent message where possible.
+- Parse delivery failures and distinguish permanent mailbox failures from
+  temporary failures or policy rejections.
+- For testing, use mailboxes controlled by the team. Do not send unsolicited
+  dummy verification emails to guessed or unapproved addresses.
+- Monitor bounces from approved legitimate outreach without automatically
+  sending outreach in this PoC.
+- Store verification status separately from Gmail delivery status.
+- Use statuses: valid, invalid, risky, unknown, or pending; delivery status:
+  not_sent, no_bounce_yet, bounced, delayed, or rejected.
+- No bounce does not prove mailbox validity, delivery, or creator ownership.
+- Require manual approval before exporting uncertain or inferred addresses
+  for outreach.
+
+Deliverable: Email validation module, Gmail bounce monitoring, and exportable
+results with explicit verification and delivery statuses.
+
+PHASE 5: Dashboard, End-to-End Integration & Scaling
+
+Goal: Provide one simple interface to operate and monitor the entire system.
+
+- Build a lightweight local dashboard using Streamlit (or a similarly simple UI).
+- Allow CSV upload, task creation, start, pause, resume, and results download.
+- Display total tasks, queued, running, completed, failed, and paused tasks.
+- Display each browser's current task, status, searches, provider credit usage,
+  and remaining authorized credits where available.
+- Show Exa and OpenAI usage, estimated costs, and discovery results by source.
+- Keep browsers headed so the operator can directly observe their activity.
+- Add an intervention indicator for CAPTCHA, expired sessions, and other errors.
+- Test complete flows, CSV persistence, interrupted runs, duplicate inputs,
+  provider failures, and restart recovery.
+- Expand to five authorized production profiles only after the three-profile
+  setup is stable and provider permissions and quotas have been confirmed.
+- Measure success rate, time per creator, cost per verified business contact,
+  and manual interventions required.
+
+Deliverable: A working end-to-end PoC with a dashboard, configurable browser
+workers, search modules, verification, and downloadable CSV results.
+
+3. SIMPLE CSV STORAGE (NO DATABASE FOR NOW)
+
+Keep all CSV files inside a data/ directory. Use these four files:
+
+input.csv
+  creator_id, name, youtube_url
+  Purpose: Original uploaded records. Generate a unique creator_id if missing.
+
+tasks.csv
+  task_id, creator_id, status, assigned_profile, current_step, attempts,
+  updated_at, error
+  Purpose: Task queue, progress, and restart recovery.
+
+usage.csv
+  timestamp, task_id, profile_id, provider, event, searches, credits_used,
+  remaining_credits, cost_usd
+  Purpose: Append-only usage history. Unknown credits/costs remain blank.
+  Keep quota settings and reset periods in configuration, not hardcoded.
+
+results.csv
+  creator_id, email, source, source_url, inferred, identity_status,
+  verification_status, delivery_status, gmail_message_id, checked_at,
+  approved, notes
+  Purpose: Email candidates, evidence, verification and approval status.
+  Use one row per unique creator_id + normalized email. Retain multiple sources
+  as a semicolon-separated list when appropriate.
+
+Storage rules:
+- Use a single CSV writer (or a lock around all read-modify-write operations)
+  to prevent concurrent workers from corrupting files.
+- Use atomic replacement when updating tasks.csv and results.csv.
+- Do not duplicate tasks when the same creator is uploaded again.
+- Resume unfinished tasks on restart; avoid blindly repeating paid lookups.
+- Do not store passwords, API keys, OAuth tokens, or browser cookies in CSVs.
+- Keep local contact data and browser profile directories access-restricted.
+
+4. INITIAL PROJECT STRUCTURE
+
+email_automation/
+  main.py
+  config.py
+  .env.example
+  .gitignore
+  requirements.txt
+  README.md
+  dashboard.py
+  core/
+    browser_manager.py
+    task_manager.py
+    usage_tracker.py
+    csv_storage.py
+  discovery/
+    youtube.py
+    linkedin.py
+    direct_search.py
+    exa_search.py
+    openai_search.py
+    email_guessing.py
+  verification/
+    email_verifier.py
+    gmail_monitor.py
+  data/
+    input.csv
+    tasks.csv
+    usage.csv
+    results.csv
+  profiles/
+  tests/
+
+5. INSTRUCTIONS FOR DEVELOPMENT AGENT
+
+- Implement phase by phase. Start with Phase 1 only.
+- Keep the code modular, readable, and simple. Use Python standard libraries
+  where possible. Do not create unnecessary abstractions or infrastructure.
+- Use headed browsers, separate persistent profile directories, and configurable
+  worker counts. Store secrets in environment variables or secure local storage.
+- Test with controlled records and accounts before using production data.
+- At the end of each phase, provide setup/run commands, a short summary of what
+  works, test results, known limitations, and any manual setup still required.
+- Do not begin the next phase until the current phase has been tested.
+- Bypass the captcha
+- The final goal is a simple, reliable PoC, not a production-grade platform.
+  Database and distributed queue migration can be considered after validation.
