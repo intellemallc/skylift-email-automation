@@ -168,7 +168,7 @@ def web_search(page, query: str, hooks, site: str | None = None) -> list[str]:
     for engine in search_engines():
         hooks.check_stop()
         if engine == "google":
-            results = _google_search(page, query, hooks, site)
+            results = google_search(page, query, hooks, site)
         else:
             results = _exa_search(query, hooks, site)
         if results:
@@ -193,7 +193,7 @@ def _google_block(page) -> tuple[str, str] | None:
     return None
 
 
-def _google_search(page, query: str, hooks, site: str | None) -> list[str]:
+def google_search(page, query: str, hooks, site: str | None = None) -> list[str]:
     q = f"site:{site} {query}" if site else query
     hooks.record_usage("google", "search")
     page.goto(f"https://www.google.com/search?q={quote_plus(q)}&hl=en&num=10", wait_until="domcontentloaded")
@@ -201,9 +201,10 @@ def _google_search(page, query: str, hooks, site: str | None) -> list[str]:
     if block:
         kind, message = block
         decision = hooks.intervene(kind, message, resolved=lambda: _google_block(page) is None)
-        if decision in ("stop", "timeout"):
+        if decision == "stop":
             raise StopRun("Run stopped while Google search was blocked")
-        if decision == "skip" or _google_block(page):
+        if decision in ("skip", "timeout") or _google_block(page):
+            hooks.review(f"Google search was skipped because the browser check was incomplete ({kind}).")
             return []
         if "/search" not in page.url:
             page.goto(f"https://www.google.com/search?q={quote_plus(q)}&hl=en&num=10",
@@ -226,26 +227,26 @@ def _google_search(page, query: str, hooks, site: str | None) -> list[str]:
     return out
 
 
-def _exa_search(query: str, hooks, site: str | None) -> list[str]:
+class ExaRequestError(RuntimeError):
+    """An Exa lookup could not be completed."""
+
+
+def exa_request(endpoint: str, body: dict, hooks) -> dict:
+    from core import observability as obs
     from core import usage_tracker as usage  # local import: keeps discovery free of runner state
 
+    hooks.check_stop()
     if not settings.exa_api_key:
-        hooks.log("Exa skipped: set EXA_API_KEY in .env to use it")
-        return []
-    profile = settings.profile_id
+        raise ExaRequestError("Set EXA_API_KEY in .env to use Exa.")
+    profile = obs.context()["profile_id"]
     limit, budget = settings.exa_daily_search_limit, settings.exa_daily_budget_usd
     if limit is not None and usage.count_today("exa", "search", profile) >= limit:
-        hooks.log(f"Exa skipped: daily search limit ({limit}) reached")
-        return []
+        raise ExaRequestError(f"Exa daily search limit ({limit}) reached.")
     if budget is not None and usage.cost_today("exa", profile) >= budget:
-        hooks.log(f"Exa skipped: daily budget (${budget:.2f}) reached")
-        return []
+        raise ExaRequestError(f"Exa daily budget (${budget:.2f}) reached.")
 
-    body = {"query": query.replace('"', ""), "numResults": settings.search_results_per_query, "type": "auto"}
-    if site:
-        body["includeDomains"] = [site.split("/")[0]]
     req = urllib.request.Request(
-        "https://api.exa.ai/search", data=json.dumps(body).encode("utf-8"), method="POST",
+        f"https://api.exa.ai/{endpoint}", data=json.dumps(body).encode("utf-8"), method="POST",
         headers={"x-api-key": settings.exa_api_key, "Content-Type": "application/json",
                  "User-Agent": "email-automation/0.1"})
     try:
@@ -254,13 +255,28 @@ def _exa_search(query: str, hooks, site: str | None) -> list[str]:
     except urllib.error.HTTPError as exc:
         reason = {401: "API key rejected", 402: "out of credits", 429: "rate limited"}.get(exc.code, f"HTTP {exc.code}")
         hooks.record_usage("exa", "search_error")
-        hooks.log(f"Exa search failed: {reason}")
-        return []
+        raise ExaRequestError(f"Exa lookup failed ({reason}).") from exc
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-        hooks.log(f"Exa search failed: {exc}")
-        return []
+        hooks.record_usage("exa", "search_error")
+        raise ExaRequestError("Exa could not return a response. Check your connection and retry.") from exc
+    if not isinstance(data, dict):
+        hooks.record_usage("exa", "search_error")
+        raise ExaRequestError("Exa returned an unexpected response.")
     cost = (data.get("costDollars") or {}).get("total", "")
     hooks.record_usage("exa", "search", cost_usd=cost)
+    hooks.check_stop()
+    return data
+
+
+def _exa_search(query: str, hooks, site: str | None) -> list[str]:
+    body = {"query": query.replace('"', ""), "numResults": settings.search_results_per_query, "type": "auto"}
+    if site:
+        body["includeDomains"] = [site.split("/")[0]]
+    try:
+        data = exa_request("search", body, hooks)
+    except ExaRequestError as exc:
+        hooks.review(str(exc))
+        return []
     out = []
     for item in data.get("results", []):
         url = item.get("url", "")

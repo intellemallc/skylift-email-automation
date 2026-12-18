@@ -219,9 +219,11 @@ class AboutDialogBrowserFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from playwright.sync_api import sync_playwright
+        from core.browser_manager import executable_path
+        browser_path = executable_path()
         cls.playwright = sync_playwright().start()
         cls.addClassCleanup(cls.playwright.stop)
-        cls.browser = cls.playwright.chromium.launch(headless=True)
+        cls.browser = cls.playwright.chromium.launch(executable_path=browser_path, headless=True)
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):

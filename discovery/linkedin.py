@@ -39,7 +39,7 @@ def _blocked(page) -> tuple[str, str] | None:
 
 
 def _extension_names() -> dict[str, str]:
-    return {e["id"]: e["name"] for e in bm.extensions_on_disk()}
+    return {e["id"]: e["name"] for e in bm.extensions_on_disk(obs.context()["profile_id"])}
 
 
 def _source_for(frame_url: str, names: dict[str, str]) -> str:
@@ -224,10 +224,12 @@ def _automatic_extensions(page, hooks, names: dict[str, str]) -> tuple[dict[str,
             except Exception as exc:
                 attempt["status"] = "open_failed"
                 hooks.log(f"LinkedIn {provider}: could not click tab ({type(exc).__name__})")
+                hooks.review(f"The {provider} extension could not be opened.")
                 continue
             hooks.record_usage(provider, "panel_open_click")
             if not _wait_extension(page, hooks, lambda: _panel_open(page, provider, names)):
                 attempt["status"] = "panel_not_opened"
+                hooks.review(f"The {provider} panel did not finish opening.")
                 continue
             attempt["opens"] = 1
             hooks.record_usage(provider, "panel_open")
@@ -250,6 +252,7 @@ def _automatic_extensions(page, hooks, names: dict[str, str]) -> tuple[dict[str,
             except Exception as exc:
                 attempt["status"] = "reveal_click_failed"
                 hooks.log(f"LinkedIn {provider}: reveal click failed ({type(exc).__name__})")
+                hooks.review(f"The {provider} email reveal did not complete.")
                 continue
             attempt["reveal_clicks"] = 1
             hooks.record_usage(provider, "email_reveal_click")
@@ -321,10 +324,11 @@ def discover(page, creator: dict, hooks, yt_evidence: dict | None) -> dict:
         if block:
             kind, message = block
             decision = hooks.intervene(kind, message, resolved=lambda: _blocked(page) is None)
-            if decision in ("stop", "timeout"):
+            if decision == "stop":
                 raise c.StopRun(f"Run stopped while LinkedIn needed you ({kind})")
-            if decision == "skip" or _blocked(page):
+            if decision in ("skip", "timeout") or _blocked(page):
                 result["status"] = f"linkedin_{kind}_skipped"
+                hooks.review(f"LinkedIn profile verification was incomplete ({kind}).")
                 break
             if _profile_url(page.url) is None:
                 _pace(page, hooks, "reopening the profile")
@@ -370,9 +374,11 @@ def discover(page, creator: dict, hooks, yt_evidence: dict | None) -> dict:
                 warn + "Reveal the email with ContactOut or SalesQL on this LinkedIn profile (uses your credits). "
                 "It's saved automatically when it appears. Choose Skip if there's nothing to reveal.",
                 resolved=lambda: bool(new_emails()))
-            if decision in ("stop", "timeout") and not new_emails():
+            if decision == "stop":
                 raise c.StopRun("Run stopped during the LinkedIn handoff")
             fresh = new_emails()
+            if decision == "timeout" and not fresh:
+                hooks.review("The LinkedIn extension handoff timed out.")
             for source in set(fresh.values()):
                 hooks.record_usage(source.removeprefix("linkedin_"), "handoff_reveal")
         else:

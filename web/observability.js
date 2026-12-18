@@ -1,5 +1,6 @@
 "use strict";
 const byId=id=>document.getElementById(id);
+const initialRun = new URLSearchParams(location.search).get("run_id") || "";
 let refreshing=false, chosenRequest="", loaded=false;
 function populate(id, rows, valueKey, label, firstLabel) {
   const select=byId(id), previous=select.value;
@@ -18,11 +19,12 @@ function inspectRequest(request) {
 async function refresh() {
   if(refreshing)return;refreshing=true;
   try {
-    const params=new URLSearchParams({run_id:byId("run-filter").value,task_id:byId("task-filter").value});
+    const params=new URLSearchParams({run_id: loaded ? byId("run-filter").value : initialRun,task_id:byId("task-filter").value});
     const data=await Desk.api("/api/observability?"+params);
     const compareId=byId("compare-filter").value;
     const compare=compareId?await Desk.api("/api/observability?"+new URLSearchParams({run_id:compareId})):null;
     populate("run-filter",data.runs,"run_id",row=>`${row.run_id} · ${row.profile_id} · ${row.status}`,"All runs");
+    if (!loaded && data.runs.some(run => run.run_id === initialRun)) byId("run-filter").value = initialRun;
     populate("compare-filter",data.runs,"run_id",row=>`${row.run_id} · ${row.profile_id}`,"No comparison");
     if(!loaded){
       const tasks=await Desk.api("/api/tasks");
@@ -58,4 +60,5 @@ async function refresh() {
   finally {refreshing=false;}
 }
 for(const id of ["run-filter","task-filter","compare-filter","kind-filter"])byId(id).addEventListener("change",refresh);
+if (location.hash === "#events") byId("events-tab").click();
 async function poll(){await refresh();setTimeout(poll,3000);}poll();

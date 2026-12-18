@@ -168,9 +168,9 @@ a{color:inherit}
 .needs{margin-top:10px;display:flex;align-items:center;gap:14px;padding:10px 14px;border-radius:10px;background:var(--ink);color:var(--paper)}
 .needs b{font:400 17px/1 var(--serif);color:var(--hold)}
 .needs span{flex:1;font-size:13.5px}
-.needs .btn{border-color:var(--paper);background:transparent;color:var(--paper)}
+.needs .btn{flex:none;border-color:var(--paper);background:transparent;color:var(--paper)}
 .needs .btn.pri{background:var(--paper);color:var(--ink)}
-.rgrid{display:grid;grid-template-columns:1fr 1.05fr;gap:14px;margin-top:14px}
+.rgrid{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:14px}
 .drop{border:2px dashed rgba(28,37,84,.35);border-radius:10px;padding:12px;text-align:center;font-size:13px;color:var(--ink-2);background:rgba(255,255,255,.5);transition:background .3s,border-color .3s}
 .drop.over{background:#EEF2FB;border-color:var(--blue);color:var(--blue)}
 .queue{width:100%;border-collapse:collapse;margin-top:10px;font-size:13.5px}
@@ -188,7 +188,30 @@ a{color:inherit}
 .tally b{font:700 16px/1 var(--sans);color:var(--ink);font-variant-numeric:lining-nums tabular-nums}
 .tally .big{background:var(--ink);color:#C9CFE6;border-color:var(--ink)}
 .tally .big b{color:var(--hold)}
-.log{list-style:none;margin:10px 0 0;padding:6px 12px;height:276px;overflow:hidden;border-radius:10px;background:#fff;border:1px solid var(--line);
+.ctool{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
+.ctool .btn{margin-left:auto}
+.ctool .btn[aria-disabled=true]{opacity:.45}
+.rgrid > div{min-width:0}
+.queue td.pf{font:12px var(--mono);color:var(--ink-2);white-space:nowrap}
+.src{display:inline-flex;gap:3px}
+.src i{font-style:normal;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:999px;background:#EEF1F7;color:var(--ink-3)}
+.src i.run{background:var(--blue);color:#fff}
+.src i.done{background:#DDEFE5;color:var(--ok)}
+.src i.skip{text-decoration:line-through;opacity:.7}
+.src i.fail{background:#F6DCD9;color:var(--bad)}
+.profs-h{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--ink-3);margin-bottom:6px}
+.profs-h b{font:400 16px/1 var(--serif);color:var(--ink)}
+.profs{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px;font-size:12.5px}
+.profs li{display:none;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.profs li.in{display:flex}
+.profs li b{font-weight:600}
+.profs li small{color:var(--ink-3)}
+.profs li .st{margin-left:auto}
+.ltag{font:600 12px/1 var(--mono);color:var(--ink-2);padding:6px 10px;border-radius:999px;background:#EEF1F7}
+.mlist{list-style:none;margin:0 0 10px;padding:0;display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px;font-weight:600}
+.mlist li{display:flex;align-items:center;gap:6px;border-radius:6px;padding:2px 4px}
+.mlist li.hl{background:#FCEFD2}
+.log{list-style:none;margin:10px 0 0;padding:6px 12px;height:200px;overflow:hidden;border-radius:10px;background:#fff;border:1px solid var(--line);
   background-image:linear-gradient(transparent 23px,rgba(39,71,176,.12) 23px);background-size:100% 24px;display:flex;flex-direction:column;justify-content:flex-end;
   font:12.5px/24px var(--sans)}
 .log li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -197,7 +220,7 @@ a{color:inherit}
 .log li.ok{color:var(--ok);font-weight:600}
 
 /* emails view */
-.egrid{display:grid;grid-template-columns:1.55fr 1fr;gap:14px}
+.egrid{display:grid;grid-template-columns:1.75fr 1fr;gap:14px}
 .etable{width:100%;border-collapse:collapse;font-size:13px}
 .etable th{text-align:left;font-weight:600;color:var(--ink-3);font-size:12px;padding:0 6px 6px;border-bottom:1.5px solid var(--ink)}
 .etable td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -205,7 +228,7 @@ a{color:inherit}
 .etable tr.row.in{opacity:1}
 .etable td.addr{font:12.5px var(--mono)}
 .chk{display:inline-flex;gap:4px;flex-wrap:nowrap}
-.chk i{font-style:normal;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#EEF1F7;color:var(--ink-3)}
+.chk i{white-space:nowrap;font-style:normal;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#EEF1F7;color:var(--ink-3)}
 .chk i.ok{background:#DDEFE5;color:var(--ok)}
 .chk i.flag{background:#FCEFD2;color:#8A5A00}
 .box{width:18px;height:18px;border-radius:4px;border:2px solid var(--ink-3);display:inline-grid;place-items:center;font-size:12px;font-weight:800;color:#fff}
@@ -215,10 +238,11 @@ a{color:inherit}
 .letter{font:14px/22px var(--serif);background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;height:150px;overflow:hidden;
   background-image:linear-gradient(transparent 21px,rgba(39,71,176,.14) 21px);background-size:100% 22px;background-position:0 8px}
 .letter em{font-style:normal;background:#FCEFD2;border-radius:3px;padding:0 2px}
+.compose .inp em{font-style:normal;background:#FCEFD2;border-radius:3px;padding:0 2px}
 .meter{margin-top:10px;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2)}
 .meter .bar{flex:1;height:8px;border-radius:4px;background:#E6EAF2;overflow:hidden}
 .meter .bar i{display:block;height:100%;width:0;background:var(--ink);transition:width .5s}
-.dlv{font-size:11.5px;font-weight:700;white-space:nowrap}
+.dlv{font-size:11.5px;font-weight:700;line-height:1.25}
 .dlv.sent{color:var(--ok)} .dlv.bounce{color:var(--bad)} .dlv.wait{color:var(--blue)}
 
 .confirm{position:absolute;inset:0;background:rgba(28,37,84,.35);display:grid;place-items:center;opacity:0;transition:opacity .25s;pointer-events:none}
@@ -535,11 +559,13 @@ a{color:inherit}
 <header class="top">
   <a class="brand" href="/">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="2" y="7" width="30" height="20" rx="3" fill="#1C2554"/><path d="M3.5 9l13.5 10 13.5-10" fill="none" stroke="#F2B33D" stroke-width="2.4"/></svg>
-    Creator outreach
+    Creator Desk
   </a>
   <nav class="nav" aria-label="Pages">
-    <a href="/">Discovery</a>
-    <a href="/emails.html">Emails</a>
+    <a href="/">Discover</a>
+    <a href="/emails">Outreach</a>
+    <a href="/settings">Settings</a>
+    <a href="/observability">Activity &amp; timing</a>
     <a href="/automation-flow.html">How it works</a>
     <a href="/flow/index.html" aria-current="page">Watch a run</a>
   </nav>
@@ -548,7 +574,7 @@ a{color:inherit}
 <main class="wrap">
   <div class="intro">
     <h1>Watch one run, start to finish</h1>
-    <p>A replay of what happens on your computer when the system runs: the console starting, browser profiles being set up, Chrome working through each creator, and the outreach leaving your Gmail. Names and addresses are made up.</p>
+    <p>A replay of what happens on your computer when the system runs: the console starting, browser profiles being set up, discovery workers taking the selected creators, and the outreach leaving your Gmail. Names and addresses are made up.</p>
   </div>
 
   <div class="layout">
@@ -564,7 +590,7 @@ a{color:inherit}
 
       <div class="below">
         <div class="cap" aria-live="polite">
-          <div class="cap-n" id="cap-n">Chapter 1 of 13</div>
+          <div class="cap-n" id="cap-n">Chapter 1 of 15</div>
           <h2 id="cap-t">Start the console</h2>
           <p id="cap-p">Loading the replay.</p>
           <code id="cap-c" hidden></code>
@@ -586,7 +612,7 @@ a{color:inherit}
       <h3>The route</h3>
       <p>Pick any stop to jump there. Space pauses, arrow keys move between stops.</p>
       <ol class="stops" id="stops"></ol>
-      <div class="rail-foot">Timings are sped up. In a real run each YouTube step waits 3 to 5 seconds, and emails go out 30 seconds apart.</div>
+      <div class="rail-foot">Timings are sped up. In a real run each YouTube and LinkedIn step waits a random 3 to 5 seconds, creators are 5 seconds apart, and emails go out 30 seconds apart.</div>
     </aside>
   </div>
 </main>
@@ -608,10 +634,12 @@ a{color:inherit}
       <li class="f l3" id="f-p1-lock"><span class="ico"></span>lockfile<b class="tag lock on">in use</b></li>
       <li class="f l2" id="f-p2"><span class="ico dir"></span>outreach-2/<b class="tag" id="tag-p2">active</b><span class="note" id="n-p2"></span></li>
       <li class="d l1"><span class="ico dir"></span>data/</li>
+      <li class="f l2" id="f-profiles"><span class="ico"></span>profiles.csv</li>
       <li class="f l2" id="f-input"><span class="ico"></span>input.csv</li>
       <li class="f l2" id="f-tasks"><span class="ico"></span>tasks.csv</li>
       <li class="f l2" id="f-runs"><span class="ico"></span>runs.csv</li>
       <li class="f l2" id="f-events"><span class="ico"></span>events.csv</li>
+      <li class="f l2" id="f-timings"><span class="ico"></span>timings.csv</li>
       <li class="f l2" id="f-evidence"><span class="ico"></span>evidence.csv</li>
       <li class="f l2" id="f-model"><span class="ico"></span>model_requests.csv</li>
       <li class="f l2" id="f-cap"><span class="ico dir"></span>captcha/youtube/<span class="note">1 png</span></li>
@@ -633,34 +661,41 @@ a{color:inherit}
 
   <!-- dashboard -->
   <section class="win" id="w-dash">
-    <div class="tb">Console, 127.0.0.1:8765<span class="ctl"><i>—</i><i>▢</i><i>✕</i></span></div>
+    <div class="tb">Creator Desk, 127.0.0.1:8765<span class="ctl"><i>—</i><i>▢</i><i>✕</i></span></div>
     <div class="dtop">
-      <span class="bn"><svg width="22" height="22" viewBox="0 0 34 34"><rect x="2" y="7" width="30" height="20" rx="3" fill="#FBFAF6"/><path d="M3.5 9l13.5 10 13.5-10" fill="none" stroke="#D23A2E" stroke-width="2.6"/></svg>Creator outreach</span>
-      <div class="dtabs"><span id="dt-runs" class="on">Runs</span><span id="dt-emails">Emails</span><span id="dt-settings">Setup &amp; settings</span></div>
+      <span class="bn"><svg width="22" height="22" viewBox="0 0 34 34"><rect x="2" y="7" width="30" height="20" rx="3" fill="#FBFAF6"/><path d="M3.5 9l13.5 10 13.5-10" fill="none" stroke="#D23A2E" stroke-width="2.6"/></svg>Creator Desk</span>
+      <div class="dtabs"><span id="dt-runs" class="on">Discover</span><span id="dt-emails">Outreach</span><span id="dt-settings">Settings</span></div>
       <span class="gm" id="gm">Gmail not connected</span>
     </div>
 
     <div class="view" id="v-runs">
       <div class="lane" id="lane" data-state="offline">
-        <div class="lstate" id="lstate">Offline</div>
-        <div class="lcur"><b id="cur-name">No run in progress</b><span id="cur-step">Profile outreach-1</span></div>
+        <div class="lstate" id="lstate">No browser</div>
+        <div class="lcur"><b id="cur-name">No run in progress</b><span id="cur-step">Select creators, then Run Discovery</span></div>
         <span class="ltimer" id="ltimer" hidden></span>
-        <span class="btn pri" id="b-start">Start run</span>
+        <span class="ltag" id="lprof">no profile</span>
       </div>
       <div class="needs" id="needs" hidden>
         <b>Needs you</b><span id="needs-t">LinkedIn wants you to sign in. Sign in in the browser.</span>
-        <span class="btn sm pri">Resume</span><span class="btn sm">Skip</span><span class="btn sm">Stop</span>
+        <span class="btn sm pri">Continue</span><span class="btn sm">Skip step</span>
       </div>
       <div class="rgrid">
         <div>
-          <div class="drop" id="drop">Drop a CSV with <b>name, youtube_url</b>, or add one creator</div>
+          <div class="drop" id="drop">Drop a CSV or Excel file with <b>Creator Name</b> and <b>YouTube Link</b></div>
           <table class="queue"><tbody>
-            <tr id="q1"><td><b>Lena Bakes</b><small>youtube.com/@lenabakes</small></td><td id="q1s"><span class="st">Queued</span></td></tr>
-            <tr id="q2"><td><b>Orbit Garage</b><small>youtube.com/@orbitgarage</small></td><td id="q2s"><span class="st">Queued</span></td></tr>
-            <tr id="q3"><td><b>Paper Trail Studio</b><small>youtube.com/@papertrailstudio</small></td><td id="q3s"><span class="st">Queued</span></td></tr>
+            <tr id="q1"><td><span class="box" id="qb1"></span></td><td><b>Lena Bakes</b><small>@lenabakes</small></td><td class="pf" id="q1p">–</td><td id="q1s"><span class="st">Pending</span></td><td><span class="src" id="q1x"><i>YT</i><i>Web</i><i>LI</i></span></td></tr>
+            <tr id="q2"><td><span class="box" id="qb2"></span></td><td><b>Orbit Garage</b><small>@orbitgarage</small></td><td class="pf" id="q2p">–</td><td id="q2s"><span class="st">Pending</span></td><td><span class="src" id="q2x"><i>YT</i><i>Web</i><i>LI</i></span></td></tr>
+            <tr id="q3"><td><span class="box" id="qb3"></span></td><td><b>Paper Trail Studio</b><small>@papertrailstudio</small></td><td class="pf" id="q3p">–</td><td id="q3s"><span class="st">Pending</span></td><td><span class="src" id="q3x"><i>YT</i><i>Web</i><i>LI</i></span></td></tr>
           </tbody></table>
+          <div class="ctool"><span class="box" id="qall"></span><span>Select all creators</span><span id="qsel">0 selected</span><span class="btn pri" id="b-start" aria-disabled="true">Run Discovery</span></div>
         </div>
         <div>
+          <div class="profs-h"><b>Profiles</b><span id="pcap">Up to 1 profile can run at once.</span></div>
+          <ul class="profs">
+            <li class="in"><b>test</b><span class="st" id="pr0">Available</span></li>
+            <li id="pr1-row"><b>outreach-1</b><small>active</small><span class="st" id="pr1">Available</span></li>
+            <li id="pr2-row"><b>outreach-2</b><span class="st" id="pr2">Available</span></li>
+          </ul>
           <div class="tally">
             <span class="big"><b id="res-n">0</b> emails found</span>
             <span>Reveals today <b id="rv-n">0</b>/10</span>
@@ -674,19 +709,20 @@ a{color:inherit}
     <div class="view" id="v-settings" hidden>
       <div class="sgrid">
         <section class="card">
-          <h4>Browser profiles</h4>
-          <p class="hint">Each profile is a separate Chrome folder with its own sign-ins and extensions.</p>
+          <h4>Choose a browser profile</h4>
+          <p class="hint">A profile keeps your connected accounts together: its own Chrome folder, sign-ins and extensions.</p>
           <ul class="plist" id="plist">
             <li class="in" id="pl-test"><i class="radio"></i>test<small>existing</small></li>
             <li id="pl-1"><i class="radio"></i>outreach-1<small>Main account</small><span class="chip" id="pc-1">Not set up</span></li>
             <li id="pl-2"><i class="radio"></i>outreach-2<small>Backup account</small><span class="chip" id="pc-2">Not set up</span></li>
           </ul>
-          <div class="prow"><span class="inp" id="p-new" data-ph="New profile ID"></span><span class="btn pri" id="p-create">Create profile</span></div>
+          <div class="prow" style="margin-bottom:8px"><span class="btn" id="p-use">Use selected profile</span></div>
+          <div class="prow"><span class="inp" id="p-new" data-ph="Profile ID"></span><span class="inp" id="p-nm" data-ph="Display name"></span><span class="btn pri" id="p-create">Create profile</span></div>
         </section>
         <div style="display:grid;gap:14px;align-content:start">
           <section class="card">
-            <h4>Browser</h4>
-            <p class="hint">Sign in once in the setup browser. Runs reuse that session.</p>
+            <h4>Connect your accounts</h4>
+            <p class="hint">Sign in once in the setup browser. Discovery reuses that session.</p>
             <div class="brow"><span class="btn" id="b-setup">Open setup browser</span><span class="btn" id="b-check">Check session</span></div>
           </section>
           <section class="card">
@@ -697,6 +733,12 @@ a{color:inherit}
               <dt>SalesQL</dt><dd id="s-sq" class="mute">Not checked</dd>
             </dl>
           </section>
+          <section class="card" id="where">
+            <h4>Choose where to look</h4>
+            <p class="hint">Discovery follows this order. Enable only the methods you need.</p>
+            <ul class="mlist"><li id="m1"><span class="box on"></span>YouTube</li><li id="m2"><span class="box on"></span>Websites &amp; search</li><li id="m3"><span class="box on"></span>LinkedIn</li></ul>
+            <div class="prow"><span class="mute" style="font-size:13px;align-self:center">Search provider</span><span class="inp" id="s-eng" style="font-family:var(--sans)">Google</span></div>
+          </section>
         </div>
       </div>
     </div>
@@ -704,22 +746,23 @@ a{color:inherit}
     <div class="view" id="v-emails" hidden>
       <div class="egrid">
         <section class="card">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h4 style="margin:0">Addresses</h4><span class="btn sm" id="b-import" style="margin-left:auto">Import from results</span><span class="btn sm" id="b-bounce">Check bounces</span></div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h4 style="margin:0">Review your recipients</h4><span class="btn sm" id="b-import" style="margin-left:auto">Import discovered emails</span><span class="btn sm" id="b-bounce">Check bounces</span></div>
           <table class="etable">
-            <thead><tr><th>Address</th><th>Checks</th><th>Send</th><th>Delivery</th></tr></thead>
+            <thead><tr><th><span class="box" id="a0"></span></th><th>Address</th><th>Checks</th><th>Delivery</th></tr></thead>
             <tbody>
-              <tr class="row" id="e1"><td class="addr">hello@lena-bakes.example</td><td><span class="chk"><i>format</i><i>mail server</i><i>role</i></span></td><td><span class="box" id="a1"></span></td><td class="dlv" id="d1"></td></tr>
-              <tr class="row" id="e2"><td class="addr">business@lena-bakes.example</td><td><span class="chk"><i>format</i><i>mail server</i><i>role</i></span></td><td><span class="box" id="a2"></span></td><td class="dlv" id="d2"></td></tr>
-              <tr class="row" id="e3"><td class="addr">sam@orbitgarage.example</td><td><span class="chk"><i>format</i><i>mail server</i></span></td><td><span class="box" id="a3"></span></td><td class="dlv" id="d3"></td></tr>
-              <tr class="row" id="e4"><td class="addr">info@papertrail.example</td><td><span class="chk"><i>format</i><i>mail server</i><i>role</i></span></td><td><span class="box" id="a4"></span></td><td class="dlv" id="d4"></td></tr>
+              <tr class="row" id="e1"><td><span class="box" id="a1"></span></td><td class="addr">hello@lena-bakes.example</td><td><span class="chk"><i>format</i><i>receives mail</i><i>role</i></span></td><td class="dlv" id="d1">Not sent</td></tr>
+              <tr class="row" id="e2"><td><span class="box" id="a2"></span></td><td class="addr">business@lena-bakes.example</td><td><span class="chk"><i>format</i><i>receives mail</i><i>role</i></span></td><td class="dlv" id="d2">Not sent</td></tr>
+              <tr class="row" id="e3"><td><span class="box" id="a3"></span></td><td class="addr">sam@orbitgarage.example</td><td><span class="chk"><i>format</i><i>receives mail</i></span></td><td class="dlv" id="d3">Not sent</td></tr>
+              <tr class="row" id="e4"><td><span class="box" id="a4"></span></td><td class="addr">info@papertrail.example</td><td><span class="chk"><i>format</i><i>receives mail</i><i>role</i></span></td><td class="dlv" id="d4">Not sent</td></tr>
             </tbody>
           </table>
         </section>
         <section class="card compose">
-          <h4>Message</h4>
-          <span class="inp">Quick collab idea for {name}</span>
-          <div class="letter" id="letter">Hi <em id="fn">{first_name|there}</em>,<br>I've been watching your channel and had an idea for a collaboration…<br>— Your name</div>
-          <div style="display:flex;gap:8px;margin-top:10px"><span class="btn red" id="b-send">Send approved</span></div>
+          <h4>Write your message</h4>
+          <span class="inp">Alex (signs the email)</span>
+          <span class="inp" id="subj">Collaboration idea for <em>{name|your channel}</em></span>
+          <div class="letter" id="letter">Hi <em id="fn">{first_name|there}</em>,<br>I came across your YouTube channel and really enjoy the content you're putting out. We'd love to explore a paid collaboration…<br>Alex</div>
+          <div style="display:flex;gap:8px;margin-top:10px"><span class="btn red" id="b-send">Send</span><span class="btn sm">Use the original text</span></div>
           <div class="meter"><span>Sent today</span><span class="bar"><i id="m-bar"></i></span><b id="m-n">0 of 50</b></div>
           <div class="meter" id="m-next" hidden><span class="dots"><i></i><i></i><i></i></span><span id="m-next-t">Next email in 30 s</span></div>
         </section>
@@ -728,9 +771,9 @@ a{color:inherit}
 
     <div class="confirm" id="confirm">
       <div class="cbox">
-        <h5>Send 3 emails from your Gmail?</h5>
-        <p>They go out one at a time, 30 seconds apart. Today's limit is 50.</p>
-        <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn">Cancel</span><span class="btn red" id="c-send">Send 3 emails</span></div>
+        <h5>Send emails?</h5>
+        <p>3 emails go out from you@studio.example, one at a time, 30 seconds apart. Today's limit is 50.</p>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn red" id="c-send">Send</span><span class="btn">Cancel</span></div>
       </div>
     </div>
   </section>
@@ -1028,10 +1071,13 @@ function log(msg, level = 'info'){
   ol.appendChild(li); while (ol.children.length > 12) ol.firstChild.remove();
   term(`[${s}] ${(level === 'ok' ? 'info' : level).toUpperCase().padEnd(5)} ${msg}`, level === 'warn' ? 'warn' : level === 'error' ? 'err' : '');
 }
-const STATES = { offline:'Offline', setup:'Setup browser open', idle:'Ready', busy:'Working', paused:'Needs you' };
+const STATES = { offline:'No browser', setup:'Setup browser open', idle:'Ready', busy:'Working', paused:'Needs you' };
 function lane(s){ q('#lane').dataset.state = s; text('#lstate', STATES[s]); }
 function current(name, step){ text('#cur-name', name); text('#cur-step', step); }
 function qstat(n, label, c = ''){ html(`#q${n}s`, `<span class="st ${c}">${label}</span>`); }
+/* per-creator source chips, in run order: YouTube, websites & search, LinkedIn */
+function srcs(n, ...states){ $$(`#q${n}x i`).forEach((el, i) => { if (states[i] !== undefined) el.className = states[i]; }); }
+function pstat(n, label, c = ''){ const el = q('#pr' + n); el.textContent = label; el.className = 'st ' + c; }
 function view(v){
   ['runs','emails','settings'].forEach(x => { show('#v-' + x, x === v); cls('#dt-' + x, 'on', x === v); });
 }
@@ -1089,13 +1135,14 @@ const CH = [
   for (const ch of ' uv run main.py'){ line.textContent += ch; await wait(70); }
   line.classList.remove('caret');
   await wait(500);
-  appear('#f-input'); await wait(160); appear('#f-tasks'); await wait(160); appear('#f-results'); await wait(160); appear('#f-events'); await wait(160); appear('#f-emails');
-  term('Dashboard running at http://127.0.0.1:8765/', 'dim');
-  term('Press Ctrl+C to stop.', 'dim');
+  for (const f of ['#f-profiles', '#f-input', '#f-tasks', '#f-runs', '#f-events', '#f-timings', '#f-evidence', '#f-model', '#f-results', '#f-emails']){ appear(f); await wait(110); }
+  term('[09:30:00] INFO  Dashboard running at http://127.0.0.1:8765/  (Ctrl+C to quit)', 'dim');
   await wait(1100);
   open('#w-dash'); view('runs');
   await wait(900);
-  say('The console opens on the Runs page. The browser worker starts Offline: nothing opens Chrome until you ask it to.', 'core/runner.py, Runner()');
+  say('Every record file is created with its header row. If another program holds port 8765, the console takes the next free port and says so.', 'core/csv_storage.py, ensure_files()');
+  await wait(2200);
+  say('Creator Desk opens on Discover. No browser is running yet: Chrome only opens when you ask for it.', 'dashboard.py, serve()');
   await moveTo('#lstate', 900);
   await wait(2600);
 }},
@@ -1106,17 +1153,25 @@ const CH = [
   await wait(500);
   await click('#p-new'); cls('#p-new', 'focus');
   await type('#p-new', 'outreach-1', 70);
-  await click('#p-create'); cls('#p-new', 'focus', false); text('#p-new', '');
-  appear('#pl-1'); appear('#f-p1'); log('Created profile outreach-1');
+  cls('#p-new', 'focus', false);
+  await click('#p-nm', 400); cls('#p-nm', 'focus');
+  await type('#p-nm', 'Main account', 50);
+  await click('#p-create'); cls('#p-nm', 'focus', false); text('#p-new', ''); text('#p-nm', '');
+  appear('#pl-1'); appear('#f-p1'); ping('#f-profiles'); cls('#pr1-row', 'in'); log('Created profile outreach-1');
   await wait(900);
   await click('#p-new', 500); cls('#p-new', 'focus');
   await type('#p-new', 'outreach-2', 60);
-  await click('#p-create'); cls('#p-new', 'focus', false); text('#p-new', '');
-  appear('#pl-2'); appear('#f-p2'); log('Created profile outreach-2');
+  cls('#p-new', 'focus', false);
+  await click('#p-nm', 400); cls('#p-nm', 'focus');
+  await type('#p-nm', 'Backup account', 45);
+  await click('#p-create'); cls('#p-nm', 'focus', false); text('#p-new', ''); text('#p-nm', '');
+  appear('#pl-2'); appear('#f-p2'); ping('#f-profiles'); cls('#pr2-row', 'in'); log('Created profile outreach-2');
   await wait(1000);
-  say('Pick the profile to work with. Only one profile is active at a time, and you can switch only while no browser has it open.', 'core/profiles.py, activate()');
+  say('Pick the profile to work with and choose Use selected profile. The setup browser and the session check use it. You can switch only while no browser has it open.', 'core/profiles.py, activate()');
   await click('#pl-1');
-  cls('#pl-1', 'act'); cls('#tag-p1', 'on'); ping('#f-p1'); text('#cur-step', 'Profile outreach-1');
+  cls('#pl-1', 'act');
+  await click('#p-use', 500);
+  cls('#tag-p1', 'on'); ping('#f-p1'); text('#lprof', 'outreach-1');
   log('Selected browser profile outreach-1');
   await wait(2600);
 }},
@@ -1124,7 +1179,7 @@ const CH = [
 { t:'Sign in with the setup browser', run: async () => {
   say('The setup browser is a plain Chrome window on the profile folder, not an automated one. Google sees an ordinary sign-in.', 'core/browser_manager.py, open_setup_browser()');
   await click('#b-setup');
-  lane('setup'); log('Setup browser opened. Sign in and install extensions, then close that window.');
+  lane('setup'); pstat(1, 'Unavailable', 'pause'); log('Setup browser opened. Sign in and install extensions, then close that window.');
   chrome('outreach-1', false); tabs(['Sign in, Google Accounts', 'YouTube', 'Chrome Web Store'], 0);
   page('gsignin', 'accounts.google.com');
   await wait(300); open('#w-chrome'); await wait(900);
@@ -1160,7 +1215,7 @@ const CH = [
   await wait(1000);
   say('Close the window when you are done. Everything you set up stays in the outreach-1 folder.');
   await moveTo('#cr-x', 800); cls('#cr-x', 'hot'); await wait(200); await click('#cr-x', 200);
-  close('#w-chrome'); cls('#cr-x', 'hot', false); lane('offline');
+  close('#w-chrome'); cls('#cr-x', 'hot', false); lane('offline'); pstat(1, 'Available');
   text('#pc-1', 'Signed in'); cls('#pc-1', 'ok');
   await wait(1600);
 }},
@@ -1168,11 +1223,13 @@ const CH = [
 { t:'Set up a second profile', run: async () => {
   say('Repeat this for every account you want to use. Here outreach-2 gets its own Google account and its own copy of the extensions.');
   await click('#pl-2');
-  cls('#pl-1', 'act', false); cls('#pl-2', 'act'); cls('#tag-p1', 'on', false); cls('#tag-p2', 'on'); ping('#f-p2');
+  cls('#pl-1', 'act', false); cls('#pl-2', 'act');
+  await click('#p-use', 450);
+  cls('#tag-p1', 'on', false); cls('#tag-p2', 'on'); ping('#f-p2'); text('#lprof', 'outreach-2');
   log('Selected browser profile outreach-2');
   await wait(600);
   await click('#b-setup', 500);
-  lane('setup');
+  lane('setup'); pstat(2, 'Unavailable', 'pause');
   chrome('outreach-2', false); tabs(['Sign in, Google Accounts', 'YouTube', 'Chrome Web Store'], 0);
   cls('#x-co', 'in', false); cls('#x-sq', 'in', false);
   page('gsignin', 'accounts.google.com');
@@ -1189,12 +1246,14 @@ const CH = [
   text('#n-p2', 'signed in'); ping('#f-p2');
   await wait(1200);
   await moveTo('#cr-x', 600); await click('#cr-x', 200);
-  close('#w-chrome'); lane('offline');
+  close('#w-chrome'); lane('offline'); pstat(2, 'Available');
   text('#pc-2', 'Signed in'); cls('#pc-2', 'ok');
   await wait(700);
-  say('Back to outreach-1 for this run. The browser is closed, so switching is allowed.', 'core/runner.py, select_profile()');
+  say('Back to outreach-1. The browser is closed, so switching is allowed. Both profiles stay available to discovery either way.', 'core/runner.py, select_profile()');
   await click('#pl-1');
-  cls('#pl-2', 'act', false); cls('#pl-1', 'act'); cls('#tag-p2', 'on', false); cls('#tag-p1', 'on');
+  cls('#pl-2', 'act', false); cls('#pl-1', 'act');
+  await click('#p-use', 450);
+  cls('#tag-p2', 'on', false); cls('#tag-p1', 'on'); text('#lprof', 'outreach-1');
   log('Selected browser profile outreach-1');
   await wait(2200);
 }},
@@ -1202,7 +1261,7 @@ const CH = [
 { t:'Check the session', run: async () => {
   say('Check session opens the automation browser: Chrome driven by Playwright, on the same profile folder. The saved sign-in and extensions come with it.', 'core/runner.py, _check_session()');
   await click('#b-check');
-  lane('busy'); log('Launching headed chrome with profile outreach-1');
+  lane('busy'); pstat(1, 'Unavailable', 'pause'); log('Launching headed chrome with profile outreach-1');
   chrome('outreach-1', true); tabs(['YouTube'], 0); cls('#x-co', 'in'); cls('#x-sq', 'in');
   page('ythome', 'youtube.com/?hl=en'); show('#yt-signin', false); show('#yt-av');
   appear('#f-p1-lock');
@@ -1224,8 +1283,23 @@ const CH = [
   await wait(2600);
 }},
 
+{ t:'Choose where to look', run: async () => {
+  say('Still in Settings, pick the sources. For each creator, discovery tries them in this order: the YouTube channel, then websites and web search, then LinkedIn.', 'core/ui_settings.py, enabled_methods()');
+  front('#w-dash');
+  await moveTo('#where', 700);
+  for (const n of [1, 2, 3]){ cls('#m' + n, 'hl'); await wait(700); cls('#m' + n, 'hl', false); }
+  await wait(400);
+  say('Web search runs in this Chrome on Google. Exa Answer asks Exa for the contact email directly. If Websites & search is the only source and Exa is the provider, discovery runs without a browser at all.', 'discovery/direct_search.py, discover()');
+  await click('#s-eng'); cls('#s-eng', 'focus');
+  for (const o of ['Exa Answer', 'Google, then Exa', 'Google']){ text('#s-eng', o); await wait(800); }
+  cls('#s-eng', 'focus', false);
+  await wait(600);
+  say('With "stop when found" on, once a creator has an email confirmed by its own channel, the remaining sources are skipped. That saves searches, LinkedIn profile views and extension credits.', 'config.py, STOP_WHEN_FOUND');
+  await wait(3200);
+}},
+
 { t:'Queue the creators', run: async () => {
-  say('Give it a list of creators: a CSV file with a name and a YouTube channel link on each row.', 'core/task_manager.py, import_csv_text()');
+  say('Give it a list of creators: a CSV or Excel file with Creator Name and YouTube Link columns. You can also add one creator by hand.', 'core/task_manager.py, import_csv_text()');
   await click('#dt-runs'); view('runs');
   cls('#csv', 'in');
   await wait(700);
@@ -1242,18 +1316,27 @@ const CH = [
   await wait(300);
   for (const n of [1, 2, 3]){ cls('#q' + n, 'in'); await wait(280); }
   ping('#f-input'); ping('#f-tasks');
-  log('Added 3, duplicates 0, invalid 0');
+  log('Added 3 creators.');
   await wait(800);
-  say('Each row becomes a queued task. Duplicate channels are skipped and broken links are reported with their line number.');
-  await wait(2800);
+  say('Each row becomes a Pending creator. Duplicate channels are skipped and broken rows are listed with their line number.');
+  await wait(2400);
+  say('Nothing runs until you choose. Select the creators to run. Assign profile can pin a creator to one profile, for example the account that is signed in to LinkedIn.');
+  await click('#qall');
+  cls('#qall', 'on'); for (const n of [1, 2, 3]){ cls('#qb' + n, 'on'); }
+  text('#qsel', '3 selected'); q('#b-start').setAttribute('aria-disabled', 'false');
+  await wait(2600);
 }},
 
 { t:'YouTube: read the channel', run: async () => {
-  say('Start the run. One background worker owns the browser and works through the queue, one creator at a time.', 'core/runner.py, _run()');
+  say('Run Discovery shares the selected creators among the free profiles. It runs only as many at once as DISCOVERY_CONCURRENCY, your CPU and free memory allow. Here that is one, so outreach-1 takes all three.', 'core/discovery_pool.py, start()');
   await click('#b-start');
-  lane('busy'); appear('#f-runs');
+  for (const n of [1, 2, 3]){ text(`#q${n}p`, 'outreach-1'); await wait(180); }
+  ping('#f-tasks');
+  await wait(900);
+  say('The idle session-check browser is closed first. Then a worker for outreach-1 opens its own Chrome on that profile and goes through its creators one at a time.', 'core/runner.py, _run()');
+  lane('busy'); pstat(1, 'Busy', 'run'); ping('#f-runs');
   log('Run started: 3 task(s)');
-  qstat(1, 'Running', 'run'); current('Lena Bakes', 'youtube: open_channel');
+  qstat(1, 'Running', 'run'); srcs(1, 'run'); current('Lena Bakes', 'youtube: open_channel');
   log('Lena Bakes: started (attempt 1)');
   await wait(700);
   channel({ name:'Lena Bakes', meta:'@lenabakes, 214K subscribers, 380 videos', color:'#C46A5A', ban:'',
@@ -1325,7 +1408,7 @@ const CH = [
   log('Lena Bakes: confirmed email already found, skipping direct_search');
   await wait(400);
   log('Lena Bakes: confirmed email already found, skipping linkedin');
-  qstat(1, 'Done, 2 emails', 'done'); ping('#f-tasks');
+  qstat(1, 'Completed', 'done'); srcs(1, 'done', 'skip', 'skip'); ping('#f-tasks');
   log('Lena Bakes: completed, 2 email(s)', 'ok');
   await wait(2600);
 }},
@@ -1334,7 +1417,7 @@ const CH = [
   say('Between creators it pauses for 5 seconds. Then the next one: Orbit Garage lists no email on YouTube at all.', 'config.py, DELAY_BETWEEN_TASKS_SEC');
   front('#w-dash'); current('Orbit Garage', 'waiting between creators');
   await wait(1400);
-  qstat(2, 'Running', 'run'); log('Orbit Garage: started (attempt 1)');
+  qstat(2, 'Running', 'run'); srcs(2, 'run'); log('Orbit Garage: started (attempt 1)');
   channel({ name:'Orbit Garage', meta:'@orbitgarage, 88K subscribers, 142 videos', color:'#2C3F7A', ban:'og',
     desc:'Two people, one workshop, a lot of old motorbikes. New builds every week.',
     links:[['Website','orbitgarage.example'], ['LinkedIn','linkedin.com/in/sam-ortiz-garage']], view:false });
@@ -1344,6 +1427,7 @@ const CH = [
   await wait(1200);
   log('Business email: not_listed');
   log('Orbit Garage: youtube found 0 email(s)');
+  srcs(2, 'done', 'run');
   await wait(800);
   say('Direct search starts with the websites the channel links to, then searches the web for the creator\'s name.', 'discovery/direct_search.py, discover()');
   text('#cur-step', 'direct_search: web_search');
@@ -1365,17 +1449,21 @@ const CH = [
   await wait(500);
   cls('#scan', 'go'); await wait(1400); cls('#scan', 'go', false);
   cls('#nomail', 'in'); ping('#f-evidence');
-  log('direct search: 3 page(s), 0 email(s)');
-  await wait(2800);
+  log('Orbit Garage: direct_search found 0 email(s)');
+  srcs(2, 'done', 'done', 'run');
+  await wait(1400);
+  say('If a search fails or a page won\'t open, the creator ends as Partially Completed and appears under Needs review. There you can save an email you found yourself, or mark that source "Checked, no email".', 'core/task_manager.py, resolve_source()');
+  await wait(3200);
 }},
 
 { t:'LinkedIn needs a person', run: async () => {
   say('Next it tries LinkedIn, starting from the profile link on the channel. LinkedIn shows a sign-in wall instead of the profile.', 'discovery/linkedin.py, discover()');
   text('#cur-step', 'linkedin: open_profile');
+  await pace('opening the LinkedIn profile', 4.4, 1300);
   tabs(['LinkedIn'], 0); page('liwall', 'linkedin.com/authwall?trk=sam-ortiz-garage');
   text('#li-n', '1');
   await wait(1500);
-  lane('paused'); show('#needs'); qstat(2, 'Paused', 'pause');
+  lane('paused'); show('#needs'); qstat(2, 'Pending', 'pause');
   log('Needs you: LinkedIn wants you to sign in. Sign in in the browser (or in the setup browser).', 'warn');
   front('#w-dash');
   say('Some pages only a person can clear. The run pauses, the console says exactly what is wrong, and the worker keeps checking the page every second.', 'core/runner.py, _intervene()');
@@ -1393,7 +1481,7 @@ const CH = [
   await click('#li-go');
   page('liprof', 'linkedin.com/in/sam-ortiz-garage');
   await wait(700);
-  say('As soon as the wall is gone the run carries on by itself. You don\'t need to press Resume.');
+  say('As soon as the wall is gone the run carries on by itself. You don\'t need to press Continue.');
   front('#w-dash');
   show('#needs', false); lane('busy'); qstat(2, 'Running', 'run');
   log('Intervention ended: resolved', 'ok');
@@ -1401,43 +1489,49 @@ const CH = [
 }},
 
 { t:'Reveal with ContactOut and SalesQL', run: async () => {
-  say('On the profile, the extensions you installed load their side panels. ContactOut goes first.', 'discovery/linkedin.py, _automatic_extensions()');
+  say('The worker checks ContactOut and SalesQL automatically. Clicking Reveal may use credits from the extension account.', 'discovery/linkedin.py, _automatic_extensions()');
   front('#w-chrome');
   text('#cur-step', 'linkedin: open_contactout');
+  log('LinkedIn: checking ContactOut');
   await click('#co-launch');
   cls('#co-panel', 'in');
-  await wait(1000);
-  say('Reveals can spend your extension credits, so each panel is opened once and each reveal button is clicked once per profile.');
-  text('#cur-step', 'linkedin: reveal_contactout');
+  await wait(900);
+  say('The worker clicks Reveal in ContactOut and collects the address as soon as it appears.');
   await click('#co-btn');
   text('#co-btn', '…'); await wait(900);
-  q('#co-mail').className = ''; text('#co-mail', 'sam@orbitgarage.example'); text('#co-btn', 'Saved'); text('#co-cred', '1 credit used.');
+  q('#co-mail').className = ''; text('#co-mail', 'sam@orbitgarage.example'); text('#co-btn', 'Shown'); text('#co-cred', '1 credit used.');
+  await wait(400);
   await fly('#co-mail', '#f-results', 'sam@orbitgarage.example');
-  found(); ping('#f-results'); log('Orbit Garage: linkedin found 1 email(s)', 'ok');
-  await wait(500);
+  found(); ping('#f-results');
   text('#cur-step', 'linkedin: open_salesql');
+  log('LinkedIn: checking SalesQL');
   cls('#co-panel', 'in', false);
-  await click('#sq-launch', 600);
+  await click('#sq-launch');
   cls('#sq-panel', 'in');
-  await wait(1700);
-  qstat(2, 'Done, 1 email', 'done'); log('Orbit Garage: completed, 1 email(s)', 'ok');
-  await wait(500);
-  say('The third creator, Paper Trail Studio, has an email right in its description, so it finishes in one step.');
+  say('SalesQL already has the same address. The worker saves it once with ContactOut as the source.');
+  ping('#sq-row');
+  await wait(1800);
   front('#w-dash');
-  current('Paper Trail Studio', 'youtube: extract_about'); qstat(3, 'Running', 'run');
+  log('Orbit Garage: linkedin found 1 email(s)', 'ok');
+  srcs(2, undefined, undefined, 'done'); qstat(2, 'Completed', 'done');
+  log('Orbit Garage: completed, 1 email(s)', 'ok');
+  await wait(900);
+  say('The third creator, Paper Trail Studio, has an email right in its description, so it finishes in one step and the other sources are skipped.');
+  current('Paper Trail Studio', 'youtube: extract_about'); qstat(3, 'Running', 'run'); srcs(3, 'run');
   log('Paper Trail Studio: started (attempt 1)');
   await wait(1200);
   await fly('#q3s', '#f-results', 'info@papertrail.example', 900);
-  found(); ping('#f-results'); qstat(3, 'Done, 1 email', 'done');
+  found(); ping('#f-results'); qstat(3, 'Completed', 'done'); srcs(3, 'done', 'skip', 'skip');
   log('Paper Trail Studio: completed, 1 email(s)', 'ok');
   await wait(500);
-  log('Run finished: 3 task(s) processed', 'ok'); ping('#f-runs'); ping('#f-events');
-  lane('idle'); current('No run in progress', 'Profile outreach-1');
-  await wait(2400);
+  log('Run finished: 3 task(s) processed', 'ok'); ping('#f-runs'); ping('#f-events'); ping('#f-timings');
+  say('With its creators done, the worker closes its Chrome and outreach-1 is free again. Every step and how long it took is in Activity & timing.', 'core/discovery_pool.py, _schedule()');
+  lane('offline'); pstat(1, 'Available'); current('No run in progress', 'Select creators, then Run Discovery');
+  await wait(2600);
 }},
 
-{ t:'Check and approve the addresses', run: async () => {
-  say('On the Emails page, bring the discovered addresses over from the results.', 'verification/email_verifier.py, import_from_results()');
+{ t:'Check and select the addresses', run: async () => {
+  say('On the Outreach page, bring the discovered addresses over with Import discovered emails.', 'verification/email_verifier.py, import_from_results()');
   front('#w-dash');
   await click('#dt-emails'); view('emails');
   await wait(500);
@@ -1454,8 +1548,9 @@ const CH = [
     await wait(150);
   }
   await wait(1000);
-  say('You decide who gets a message. Nothing is sent without your approval. Here the generic hello@ address is left out.');
+  say('Only the rows you select are sent. The generic hello@ address stays unselected in this example.');
   for (const n of [2, 3, 4]){ await click('#a' + n, 520); cls('#a' + n, 'on'); await wait(200); }
+  text('#b-send', 'Send 3 emails');
   await wait(2200);
 }},
 
@@ -1468,9 +1563,9 @@ const CH = [
   close('#w-oauth'); appear('#f-token');
   q('#gm').classList.add('on'); text('#gm', 'Gmail connected');
   await wait(1000);
-  say('Each message is filled in for its recipient, so {first_name|there} becomes the creator\'s name or a friendly fallback.');
+  say('The ready-made message is filled in per recipient: {first_name|there} becomes the first word of the creator\'s name, or "there" when it has no name. {name|your channel} works the same way in the subject.', 'verification/gmail_monitor.py, _render()');
   await moveTo('#fn', 700);
-  cls('#fn', 'hl'); text('#fn', 'Lena'); await wait(900); text('#fn', 'Sam'); await wait(900); text('#fn', 'there'); await wait(900); text('#fn', '{first_name|there}');
+  cls('#fn', 'hl'); text('#fn', 'Lena'); await wait(900); text('#fn', 'Orbit'); await wait(900); text('#fn', 'Paper'); await wait(900); text('#fn', '{first_name|there}');
   await click('#b-send');
   cls('#confirm', 'in');
   await wait(1300);
@@ -1481,7 +1576,7 @@ const CH = [
   for (const [i, n] of [2, 3, 4].entries()){
     text('#d' + n, 'Sending'); q('#d' + n).className = 'dlv wait';
     await fly('#d' + n, out, null, 900);
-    text('#d' + n, 'Sent'); q('#d' + n).className = 'dlv sent'; ping('#f-emails');
+    text('#d' + n, 'Sent, no bounce yet'); q('#d' + n).className = 'dlv sent'; ping('#f-emails');
     text('#m-n', `${i + 1} of 50`); q('#m-bar').style.width = `${(i + 1) * 2}%`;
     if (i < 2){
       show('#m-next');
@@ -1490,16 +1585,17 @@ const CH = [
     }
   }
   await wait(1000);
-  say('Later, Check bounces reads Gmail for delivery failure notices and marks those addresses, so you never write to them again.', 'verification/gmail_monitor.py, check_bounces()');
+  say('While the page is open it checks Gmail for bounce notices every minute for 15 minutes after sending, then every 5 minutes. Check bounces runs it right away.', 'verification/gmail_monitor.py, check_bounces()');
   await click('#b-bounce');
   await wait(700);
-  text('#d4', 'Bounced'); q('#d4').className = 'dlv bounce';
-  text('#d2', 'No bounce'); text('#d3', 'No bounce');
+  text('#d4', 'Bounced: address invalid'); q('#d4').className = 'dlv bounce';
+  await wait(600);
+  say('A bounce marks the address so you don\'t write to it again. A refusal for policy reasons shows as Rejected, and a temporary failure as Delayed.');
   await wait(2600);
 }},
 
 { t:'The whole run', run: async () => {
-  say('That is the whole loop: profiles set up once, creators queued, Chrome doing the browsing, you stepping in only when a page needs a person, and Gmail sending what you approved.');
+  say('That is the whole loop: profiles signed in, sources chosen, selected creators shared across profiles, you stepping in where a person is needed, and Gmail sending to the recipients you selected.');
   q('#cursor').classList.remove('in');
   cls('#endcard', 'in');
   await wait(6000);

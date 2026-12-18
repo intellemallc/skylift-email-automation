@@ -31,25 +31,38 @@ def create(profile_id: str, name: str) -> dict:
     validate(profile_id)
     with store.locked():
         rows = list_profiles()
-        if any(row["profile_id"] == profile_id for row in rows):
+        if any(row["profile_id"].casefold() == profile_id.casefold() for row in rows):
             raise ValueError("A profile with that ID already exists.")
-        (settings.profiles_dir / profile_id).mkdir(parents=True, exist_ok=True)
+        try:
+            (settings.profiles_dir / profile_id).mkdir(parents=True)
+        except FileExistsError:
+            raise ValueError("A profile folder with that ID already exists.") from None
         row = {"profile_id": profile_id, "name": name.strip() or profile_id,
                "created_at": timestamp(), "session_check": ""}
         store.write_rows("profiles", rows + [row])
     return row
 
 
-def activate(profile_id: str) -> None:
+def display_name(profile_id: str) -> str:
+    return next((row["name"] or profile_id for row in store.read_rows("profiles")
+                 if row["profile_id"] == profile_id), profile_id)
+
+
+def require_known(profile_id: str) -> str:
     validate(profile_id)
     if profile_id not in {row["profile_id"] for row in list_profiles()}:
         raise ValueError("Unknown profile.")
+    return profile_id
+
+
+def activate(profile_id: str) -> None:
+    require_known(profile_id)
     ui_settings.save(active_profile=profile_id)
     object.__setattr__(settings, "profile_id", profile_id)
 
 
-def load_session() -> dict | None:
-    row = next((r for r in list_profiles() if r["profile_id"] == settings.profile_id), None)
+def load_session(profile_id: str | None = None) -> dict | None:
+    row = next((r for r in list_profiles() if r["profile_id"] == (profile_id or settings.profile_id)), None)
     if row and row.get("session_check"):
         try:
             return json.loads(row["session_check"])

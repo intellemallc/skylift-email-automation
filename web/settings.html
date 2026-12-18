@@ -1,11 +1,72 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Setup | Creator desk</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/console.css"></head><body><header id="app-header"></header><main class="app-main" id="main" tabindex="-1">
-<header class="page-heading"><div><p class="eyebrow">Your workspace / Setup</p><h1>A few steps, then you're ready.</h1><p>Set this up once. Your profile, connected accounts and preferences are reused for every run.</p></div><span class="page-tag">First-time setup</span></header>
-<ol class="journey" aria-label="Workflow"><li><a href="/settings" aria-current="step"><span class="step-number">1</span>Set up workspace</a></li><li><a href="/"><span class="step-number">2</span>Discover emails</a></li><li><a href="/emails"><span class="step-number">3</span>Review &amp; reach out</a></li></ol>
+<header class="page-heading"><div><h1>Settings</h1><p>Manage browser profiles, discovery methods, credentials and operating limits.</p></div><a class="btn btn-quiet" href="/">Open Discover</a></header>
+<nav class="settings-nav" aria-label="Settings sections">
+  <a class="link" href="#profile">Profiles &amp; accounts</a>
+  <a class="link" href="#discovery">Discovery methods</a>
+  <a class="link" href="#model">Model connection</a>
+  <a class="link" href="#runtime">Runtime settings</a>
+</nav>
 <div id="page-status" class="console-status" role="status" aria-live="polite">Loading your configuration...</div>
 <div class="console-columns"><section class="panel setup-section" id="profile"><div class="section-title"><span class="step-number">1</span><div><h2>Choose a browser profile</h2><p>A profile keeps your connected accounts together.</p></div></div><div class="console-form"><label>Browser profile<select id="profile-select"></select></label><button class="btn btn-quiet" id="select-profile">Use selected profile</button><p class="help" id="active-profile">Loading active profile...</p></div><details><summary>Create another profile</summary><form class="console-form" id="create-profile"><label>Profile ID<input id="profile-id" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" required placeholder="client-team"></label><label>Display name<input id="profile-name" placeholder="Client outreach"></label><button class="btn btn-quiet" type="submit">Create profile</button></form><p class="console-note">Close all browser windows opened by this app before switching profiles.</p></details></section>
-<section class="panel setup-section" id="accounts"><div class="section-title"><span class="step-number">2</span><div><h2>Connect your accounts</h2><p>Use the browser opened by this app.</p></div></div><ol class="instruction-list"><li>Open the setup browser and sign into the services you use.</li><li>For LinkedIn, set up ContactOut and SalesQL in that browser.</li><li>Close the setup browser, then check the session.</li></ol><div class="actions"><button class="btn" id="setup-browser">Open setup browser</button><button class="btn btn-quiet" id="close-setup" hidden>Close setup browser</button><button class="btn btn-quiet" id="check-session">Check session</button></div><div id="session-status" class="console-status" style="margin-top:16px">Session not checked.</div><div class="actions"><button class="btn btn-quiet btn-small" id="close-browser" hidden>Close automation browser</button></div><p class="console-note">Gmail is connected later, on <a href="/emails">Outreach</a>.</p></section></div>
-<form id="workflow-form" class="stack"><section class="panel setup-section" id="discovery"><div class="section-title"><span class="step-number">3</span><div><h2>Choose where to look</h2><p>Discovery follows this order. Enable only the methods you need.</p></div></div><div class="method-options"><label class="method-choice"><input type="checkbox" name="methods" value="youtube"><span><strong>YouTube</strong><small>Channel description and business contact.</small></span></label><label class="method-choice"><input type="checkbox" name="methods" value="direct_search"><span><strong>Websites &amp; search</strong><small>Linked sites and public contact pages.</small></span></label><label class="method-choice"><input type="checkbox" name="methods" value="linkedin"><span><strong>LinkedIn</strong><small>Profiles with ContactOut and SalesQL.</small></span></label></div><div class="console-form" style="max-width:400px"><label>Search provider<select id="search-engine"><option value="google">Google</option><option value="exa">Exa</option><option value="google,exa">Google, then Exa</option><option value="exa,google">Exa, then Google</option><option value="off">Off</option></select></label></div></section>
-<section class="panel setup-section" id="model"><div class="section-title"><span class="step-number">4</span><div><h2>Connect your model</h2><p>Use the API URL from your model server. The server must be running.</p></div></div><div class="console-columns"><label class="form-field">API base URL<input type="url" id="model-url" required placeholder="https://your-model-server/v1"></label><label class="form-field">Model name<input id="model-name" required></label></div><div class="actions"><button class="btn btn-quiet" id="model-check" type="button">Save &amp; test connection</button><a class="link" href="/captures">Test a text or image request</a></div><div id="model-health" class="console-status" style="margin-top:16px">Connection not tested in this session.</div><p class="console-note">A connection check lists the available models. Use Capture review to test an actual response. The API key is configured in .env.</p><details><summary>Advanced: image-analysis prompt</summary><label class="form-field">Prompt template<textarea id="model-prompt" rows="12" required></textarea></label><p class="console-note">Keep {object} in the prompt. The object is taken from the second line of the saved instructions.</p></details></section>
-<div class="save-bar"><p id="save-hint">Review the settings above, then save before starting discovery.</p><button class="btn" type="submit" id="save-workflow">Save configuration</button><a class="btn btn-quiet" href="/">Continue to discovery</a></div></form>
-<details class="panel"><summary>Advanced settings &amp; local data</summary><div class="console-columns"><div><h3>Limits &amp; pacing</h3><pre class="console-code" id="limits"></pre><p class="console-note">Edit limits, delays, credentials and request timeout in .env, then restart. Settings saved above override the matching .env defaults.</p><div class="actions"><button class="btn btn-quiet btn-small" id="restore-defaults">Restore .env defaults</button></div></div><div><h3>Local CSV records</h3><p class="console-note" id="storage-dir"></p><div class="downloads" id="csv-links" style="margin-top:12px"></div></div></div></details>
-</main><script src="/console.js"></script><script src="/settings.js"></script></body></html>
+<section class="panel setup-section" id="accounts"><div class="section-title"><span class="step-number">2</span><div><h2>Connect your accounts</h2><p id="setup-target">Loading available profiles…</p></div></div><ol class="instruction-list"><li>Open the setup browser and sign into the services you use.</li><li>For LinkedIn, set up ContactOut and SalesQL in that browser.</li><li>Close the setup browser, then check the session.</li></ol><div class="actions"><button class="btn" id="setup-browser">Open setup browser</button><button class="btn btn-quiet" id="close-setup" hidden>Close setup browser</button><button class="btn btn-quiet" id="check-session">Check session</button></div><div id="session-status" class="console-status" style="margin-top:16px">Session not checked.</div><div class="actions"><button class="btn btn-quiet btn-small" id="close-browser" hidden>Close automation browser</button></div><p class="console-note">Gmail is connected later, on <a href="/emails">Outreach</a>.</p></section></div>
+<form id="workflow-form" class="stack">
+<section class="panel setup-section" id="discovery">
+  <div class="section-title"><span class="step-number">3</span><div><h2>Choose where to look</h2><p>Discovery follows this order. Enable only the methods you need.</p></div></div>
+  <div class="method-options">
+    <label class="method-choice"><input type="checkbox" name="methods" value="youtube"><span><strong>YouTube</strong><small>Channel description and business contact.</small></span></label>
+    <label class="method-choice"><input type="checkbox" name="methods" value="direct_search"><span><strong>Websites &amp; search</strong><small>Find contact emails on public websites.</small></span></label>
+    <label class="method-choice"><input type="checkbox" name="methods" value="linkedin"><span><strong>LinkedIn</strong><small>Profiles with ContactOut and SalesQL.</small></span></label>
+  </div>
+  <div class="console-form" style="max-width:400px">
+    <label>Search provider<select id="search-engine" aria-describedby="search-provider-help">
+      <option value="google">Google</option>
+      <option value="exa">Exa Answer</option>
+      <option value="google,exa">Google, then Exa</option>
+      <option value="exa,google">Exa, then Google</option>
+      <option value="off">Off</option>
+    </select></label>
+    <p class="help" id="search-provider-help">Exa Answer returns an email directly for Websites &amp; search. Select that method on its own to run without a browser.</p>
+  </div>
+</section>
+<section class="panel setup-section" id="model">
+  <div class="section-title"><span class="step-number">4</span><div><h2>Connect your model</h2><p>Use the API URL from your model server.</p></div></div>
+  <div class="console-columns">
+    <label class="form-field">API base URL<input type="url" id="model-url" required placeholder="https://your-model-server/v1"></label>
+    <label class="form-field">Model name<input id="model-name" required></label>
+  </div>
+  <div class="actions">
+    <button class="btn btn-quiet" id="model-check" type="button">Save &amp; test connection</button>
+    <a class="link" href="#credentials">Change API credentials</a>
+    <a class="link" href="/captures">Test a text or image request</a>
+  </div>
+  <div id="model-health" class="console-status" style="margin-top:16px">Connection not tested in this session.</div>
+  <section class="hosted-model" aria-labelledby="hosted-model-title">
+    <div>
+      <h3 id="hosted-model-title">Hosted model</h3>
+      <p id="hosted-model-state" class="help" role="status">Loading model settings…</p>
+    </div>
+    <div class="hosted-model-actions">
+      <button class="btn" id="model-start" type="button" disabled>Start model</button>
+      <button class="btn btn-quiet" id="model-stop" type="button" disabled>Stop model</button>
+    </div>
+    <p id="hosted-model-feedback" class="console-status" role="status"></p>
+  </section>
+  <details>
+    <summary>Advanced: image-analysis prompt</summary>
+    <label class="form-field">Prompt template<textarea id="model-prompt" rows="12" required></textarea></label>
+    <p class="console-note">Keep {object} in the prompt. The object is taken from the second line of the saved instructions.</p>
+  </details>
+</section>
+<div class="save-bar"><p id="save-hint">Save discovery methods and the model connection here. <a class="link" href="#credentials">Save API keys</a> in Credentials.</p><button class="btn" type="submit" id="save-workflow">Save discovery &amp; model settings</button><a class="btn btn-quiet" href="/">Continue to discovery</a></div></form>
+<section class="panel setup-section" id="runtime" aria-labelledby="runtime-title">
+  <div class="section-title"><div><h2 id="runtime-title">Runtime settings</h2>
+    <p>Manage API keys, limits, and browser settings here. Changes to startup settings take effect after restarting Creator Desk.</p>
+  </div></div>
+  <form id="runtime-form">
+    <div id="runtime-groups"></div>
+    <p id="runtime-status" class="console-status" role="status">Loading runtime settings…</p>
+    <div class="actions"><button class="btn" type="submit" id="save-runtime" disabled>Save runtime settings</button></div>
+  </form>
+</section>
+<details class="panel"><summary>Local CSV records</summary><p class="console-note" id="storage-dir"></p><div class="downloads" id="csv-links"></div></details>
+</main><script src="/console.js"></script><script src="/hosted-model.js"></script><script src="/settings.js"></script><script src="/runtime-settings.js"></script></body></html>

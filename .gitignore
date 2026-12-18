@@ -5,6 +5,7 @@ __pycache__/
 
 # Secrets
 .env
+.env-*
 
 # Browser profiles hold cookies and logins - never commit
 profiles/
@@ -14,3 +15,5 @@ data/
 
 # Gmail OAuth client + token
 secrets/
+
+tests/

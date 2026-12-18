@@ -40,8 +40,8 @@ _CHANNEL_PATHS = {
 }
 
 
-def profile_dir() -> Path:
-    d = settings.profile_dir
+def profile_dir(profile_id: str | None = None) -> Path:
+    d = settings.profiles_dir / profile_id if profile_id else settings.profile_dir
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -147,9 +147,9 @@ def _kill_tree(pid: int) -> None:
             pass
 
 
-def profile_locked() -> bool:
+def profile_locked(profile_id: str | None = None) -> bool:
     """True when any browser process currently has this profile open."""
-    d = settings.profile_dir
+    d = settings.profiles_dir / profile_id if profile_id else settings.profile_dir
     lock = d / "lockfile"  # Windows: held open exclusively by the running browser
     if lock.exists():
         try:
@@ -162,14 +162,15 @@ def profile_locked() -> bool:
 
 # ---------------------------------------------------------------- automation
 
-def launch_automation(playwright):
+def launch_automation(playwright, profile_id: str | None = None):
     """Headed Playwright persistent context on the profile directory."""
-    if setup_browser_running() or profile_locked():
+    selected = profile_id or settings.profile_id
+    if (selected == settings.profile_id and setup_browser_running()) or profile_locked(selected):
         raise RuntimeError(
-            f"Chrome is already open with the '{settings.profile_id}' profile. Close that window first, "
+            f"Chrome is already open with the '{selected}' profile. Close that window first, "
             "then try again.")
     kwargs = dict(
-        user_data_dir=str(profile_dir()),
+        user_data_dir=str(profile_dir(selected)),
         headless=settings.headless,
         no_viewport=True,
         # Playwright disables extensions by default; keep the operator's installed ones.
@@ -185,9 +186,9 @@ def launch_automation(playwright):
     return context
 
 
-def extensions_on_disk() -> list[dict]:
+def extensions_on_disk(profile_id: str | None = None) -> list[dict]:
     """Extensions installed in the profile (read from their manifest files)."""
-    root = settings.profile_dir / "Default" / "Extensions"
+    root = settings.profiles_dir / (profile_id or settings.profile_id) / "Default" / "Extensions"
     found = []
     if not root.exists():
         return found

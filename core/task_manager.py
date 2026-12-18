@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import re
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -12,11 +13,12 @@ from config import settings
 from core import csv_storage as store
 
 # Task statuses
-QUEUED, RUNNING, PAUSED, COMPLETED, FAILED = "queued", "running", "paused", "completed", "failed"
-STATUSES = [QUEUED, RUNNING, PAUSED, COMPLETED, FAILED]
+QUEUED, RUNNING, PAUSED, COMPLETED, PARTIAL, FAILED = "queued", "running", "paused", "completed", "partial", "failed"
+STATUSES = [QUEUED, RUNNING, PAUSED, COMPLETED, PARTIAL, FAILED]
+METHODS = ("youtube", "direct_search", "linkedin")
 
 _YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com"}
-_CHANNEL_PATH = re.compile(r"^/(@[^/]+|channel/UC[\w-]{10,}|c/[^/]+|user/[^/]+)", re.I)
+_CHANNEL_PATH = re.compile(r"^/(@[^/\s]+|channel/UC[\w-]{10,}|c/[^/\s]+|user/[^/\s]+)(?:/|$)", re.I)
 
 
 def now_iso() -> str:
@@ -38,7 +40,10 @@ def normalize_youtube_url(url: str) -> str | None:
         url = "https://www.youtube.com/" + url
     if not re.match(r"^https?://", url, re.I):
         url = "https://" + url
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
     if parsed.netloc.lower() not in _YT_HOSTS:
         return None
     m = _CHANNEL_PATH.match(parsed.path)
@@ -53,58 +58,132 @@ def normalize_youtube_url(url: str) -> str | None:
 
 
 def make_creator_id(normalized_url: str) -> str:
-    return "cr_" + hashlib.sha1(normalized_url.lower().encode("utf-8")).hexdigest()[:10]
+    return "cr_" + hashlib.sha1(normalized_url.encode("utf-8")).hexdigest()[:10]
 
 
 # ---------------------------------------------------------------- import
 
+def _read_creator_rows(text: str):
+    reader = csv.reader(io.StringIO(text.removeprefix("\ufeff"), newline=""), strict=True)
+    try:
+        def numbered():
+            while True:
+                line = reader.line_num + 1
+                cells = next(reader, None)
+                if cells is None:
+                    break
+                yield line, cells
+        yield from _map_creator_rows(numbered())
+    except csv.Error as exc:
+        raise ValueError(f"The CSV could not be read near line {reader.line_num}. Check the commas and quotation marks.") from exc
+
+
+def _map_creator_rows(numbered, sheet=""):
+    aliases = {"creator_name": "name", "youtube_link": "youtube_url"}
+    rows = ((line, [str(cell).strip() if cell is not None else "" for cell in cells]) for line, cells in numbered)
+    rows = ((line, cells) for line, cells in rows if any(cells))
+    header = next(rows, None)
+    if header is None and sheet:
+        return
+    keys = [re.sub(r"\s+", "_", cell.casefold()) for cell in header[1]] if header else []
+    headers = [aliases.get(key, key) for key in keys]
+    location = f" in worksheet '{sheet}'" if sheet else ""
+    missing = [label for key, label in (("name", "Creator Name"), ("youtube_url", "YouTube Link")) if key not in headers]
+    if missing:
+        raise ValueError(f"Missing required columns{location}. Add {' and '.join(missing)}. Use the sample CSV to check the format.")
+    if len({name for name in headers if name}) != sum(bool(name) for name in headers):
+        raise ValueError(f"Remove repeated column headers{location}.")
+    for line, cells in rows:
+        yield line, dict(zip(headers, cells)), any(cells[len(headers):]), sheet
+
+
 def import_csv_text(text: str) -> dict:
-    """Merge uploaded CSV text into input.csv and create one task per new creator.
+    return _import_creators(list(_read_creator_rows(text)))
 
-    Required columns: name, youtube_url (creator_id optional). Re-uploading the
-    same channel never creates a duplicate creator or task.
-    """
-    reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
-    headers = [h.strip().lower() for h in (reader.fieldnames or [])]
-    if "youtube_url" not in headers or "name" not in headers:
-        raise ValueError("CSV needs the columns name and youtube_url (creator_id is optional).")
 
+def import_excel(content: bytes, *, legacy=False) -> dict:
+    """Read used cells across the workbook before writing any creator records."""
+    if legacy:
+        import xlrd
+        try:
+            book = xlrd.open_workbook(file_contents=content)
+        except (xlrd.XLRDError, OSError, ValueError) as exc:
+            raise ValueError("Could not read this .xls workbook. Save it as .xlsx and try again.") from exc
+        try:
+            rows = [row for sheet in book.sheets()
+                    for row in _map_creator_rows(((i + 1, sheet.row_values(i)) for i in range(sheet.nrows)), sheet.name)]
+        finally:
+            book.release_resources()
+    else:
+        from zipfile import BadZipFile, ZipFile
+        from openpyxl import load_workbook
+        from openpyxl.utils.exceptions import InvalidFileException
+        from xml.etree.ElementTree import ParseError
+
+        try:
+            with ZipFile(io.BytesIO(content)) as archive:
+                if sum(item.file_size for item in archive.infolist()) > 128 * 1024 * 1024:
+                    raise ValueError("The expanded workbook exceeds 128 MB. Split it into smaller files.")
+            book = load_workbook(io.BytesIO(content), read_only=True, data_only=True, keep_links=False)
+        except (BadZipFile, InvalidFileException, KeyError, OSError, ParseError) as exc:
+            raise ValueError("Could not read this Excel workbook. Save it as .xlsx and try again.") from exc
+        try:
+            rows = []
+            for sheet in book.worksheets:
+                sheet.reset_dimensions()
+                rows.extend(_map_creator_rows(enumerate(sheet.iter_rows(values_only=True), 1), sheet.title))
+        except ParseError as exc:
+            raise ValueError("A worksheet contains invalid Excel data.") from exc
+        finally:
+            book.close()
+    return _import_creators(rows)
+
+
+def _import_creators(rows) -> dict:
+    """Merge creators and tasks, deduplicated by normalized channel URL and ID."""
     summary = {"added": 0, "duplicates": 0, "invalid": 0, "invalid_rows": []}
     with store.locked():
         inputs = store.read_rows("input")
         tasks = store.read_rows("tasks")
-        known_urls = {normalize_youtube_url(r["youtube_url"]) or r["youtube_url"] for r in inputs}
+        known_urls = {(normalize_youtube_url(r["youtube_url"]) or r["youtube_url"]): r["creator_id"] for r in inputs}
         known_ids = {r["creator_id"] for r in inputs}
         tasked = {t["creator_id"] for t in tasks}
 
-        for line_no, raw in enumerate(reader, start=2):
-            row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
+        original_task_count = len(tasks)
+        for line_no, row, extra_cells, sheet in rows:
             name, url = row.get("name", ""), row.get("youtube_url", "")
-            if not name and not url:
-                continue
+            supplied_id = row.get("creator_id", "")
             norm = normalize_youtube_url(url)
+            issues = []
+            if extra_cells:
+                issues.append("Remove extra columns or quote any values that contain commas.")
+            if not name:
+                issues.append("Enter a creator name.")
             if not norm:
+                issues.append("Enter a YouTube channel link, such as https://www.youtube.com/@handle.")
+            if supplied_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", supplied_id):
+                issues.append("Use letters, digits, underscores, or hyphens for the optional creator ID.")
+            if issues:
                 summary["invalid"] += 1
                 summary["invalid_rows"].append({"line": line_no, "name": name, "youtube_url": url,
-                                                "reason": "not a YouTube channel URL"})
+                                                "reason": " ".join(issues), "sheet": sheet})
                 continue
-            if norm in known_urls:
-                summary["duplicates"] += 1
-                continue
-            creator_id = row.get("creator_id") or make_creator_id(norm)
+            creator_id = known_urls.get(norm) or supplied_id or make_creator_id(norm)
             if creator_id in known_ids:
                 summary["duplicates"] += 1
-                continue
-            inputs.append({"creator_id": creator_id, "name": name, "youtube_url": norm})
-            known_urls.add(norm)
-            known_ids.add(creator_id)
+            else:
+                inputs.append({"creator_id": creator_id, "name": name, "youtube_url": norm})
+                known_urls[norm] = creator_id
+                known_ids.add(creator_id)
+                summary["added"] += 1
             if creator_id not in tasked:
                 tasks.append(_new_task(creator_id))
                 tasked.add(creator_id)
-            summary["added"] += 1
 
-        store.write_rows("input", inputs)
-        store.write_rows("tasks", tasks)
+        if summary["added"]:
+            store.write_rows("input", inputs)
+        if len(tasks) != original_task_count:
+            store.write_rows("tasks", tasks)
     return summary
 
 
@@ -166,15 +245,91 @@ def recover_interrupted() -> int:
 
 
 def runnable_task_ids(include_failed: bool = False, limit: int | None = None) -> list[str]:
-    wanted = {QUEUED, PAUSED} | ({FAILED} if include_failed else set())
-    ids = []
-    for t in store.read_rows("tasks"):
-        if t["status"] not in wanted:
-            continue
-        if t["status"] == FAILED and int(t["attempts"] or 0) >= settings.max_attempts:
-            continue
-        ids.append(t["task_id"])
+    ids = [t["task_id"] for t in store.read_rows("tasks")
+           if t["status"] in {QUEUED, PAUSED} or (include_failed and _retryable(t))]
     return ids[:limit] if limit else ids
+
+
+def _retryable(task: dict) -> bool:
+    return task["status"] == FAILED and int(task["attempts"] or 0) < settings.max_attempts
+
+
+def review_issues(task: dict) -> list[dict]:
+    raw = task.get("review_issues")
+    if raw:
+        try:
+            issues = json.loads(raw)
+            if isinstance(issues, list):
+                return [issue for issue in issues if isinstance(issue, dict)
+                        and isinstance(issue.get("method"), str) and isinstance(issue.get("message"), str)]
+        except ValueError:
+            pass
+    if task.get("status") == FAILED:
+        message = task.get("error") or "The previous discovery attempt failed."
+        method = task.get("current_step", "").split(":", 1)[0]
+        if method not in {"youtube", "direct_search", "linkedin"}:
+            method = "youtube" if message.casefold().startswith("youtube") else "discovery"
+        return [{"method": method, "message": message}]
+    return []
+
+
+def pending_review(task: dict) -> list[dict]:
+    if task.get("reviewed_at") or task.get("status") not in {COMPLETED, PARTIAL, FAILED}:
+        return []
+    return review_issues(task)
+
+
+def source_status(task: dict) -> dict:
+    try:
+        parsed = json.loads(task.get("source_status") or "{}")
+        if isinstance(parsed, dict):
+            return parsed
+    except ValueError:
+        pass
+    return {}
+
+
+def assign_profile(task_ids: set[str], profile_id: str) -> None:
+    def update(rows):
+        if not task_ids.issubset({row["task_id"] for row in rows}):
+            raise ValueError("One or more creators are unavailable.")
+        for task in rows:
+            if task["task_id"] in task_ids:
+                task["preferred_profile"] = profile_id
+        return rows
+    store.update_rows("tasks", update)
+
+
+def resolve_source(task_id: str, method: str, *, email="", verification=None, url="") -> None:
+    """Save a manual outcome and close that source, leaving other reviews open."""
+    with store.locked():
+        task = get_task(task_id)
+        issues = pending_review(task) if task else []
+        remaining = [issue for issue in issues if issue["method"] != method]
+        if len(remaining) == len(issues):
+            raise ValueError("This source is no longer waiting for review.")
+        if email:
+            upsert_result(task["creator_id"], email, f"manual_{method}", url, "unconfirmed", verification=verification)
+        sources = source_status(task)
+        previous = sources.get(method, {})
+        sources[method] = {"status": "completed", "emails": max(previous.get("emails", 0), int(bool(email))),
+                           "manual": True}
+        update_task(task_id, status=PARTIAL if remaining else COMPLETED, reviewed_at="" if remaining else now_iso(),
+                    error="; ".join(issue["message"] for issue in remaining), review_issues=json.dumps(remaining),
+                    source_status=json.dumps(sources))
+
+def mark_reviewed(task_id: str, updated_at: str) -> None:
+    def fix(rows):
+        for task in rows:
+            if task["task_id"] != task_id:
+                continue
+            if task["updated_at"] != updated_at or not pending_review(task):
+                raise ValueError("This review item changed. Refresh the page and check the current record.")
+            task["reviewed_at"] = now_iso()
+            return rows
+        raise ValueError("Creator task not found.")
+
+    store.update_rows("tasks", fix)
 
 
 def update_task(task_id: str, **fields) -> dict | None:
@@ -204,6 +359,7 @@ def requeue(task_ids: list[str] | None = None, statuses: set[str] | None = None)
                 continue
             by_id = bool(task_ids) and t["task_id"] in task_ids
             if by_id or (statuses and t["status"] in statuses):
+                t["review_issues"] = json.dumps(review_issues(t))
                 t.update(status=QUEUED, error="", updated_at=now_iso())
                 if by_id:
                     t["attempts"] = "0"  # explicit operator retry resets the attempt budget
@@ -228,6 +384,8 @@ def counts() -> dict:
     for t in rows:
         c[t["status"]] = c.get(t["status"], 0) + 1
     c["total"] = len(rows)
+    c["retryable"] = sum(_retryable(t) for t in rows)
+    c["review"] = sum(bool(pending_review(t)) for t in rows)
     return c
 
 
@@ -238,7 +396,7 @@ def normalize_email(email: str) -> str:
 
 
 def upsert_result(creator_id: str, email: str, source: str, source_url: str,
-                  identity_status: str, inferred: bool = False, notes: str = "") -> bool:
+                  identity_status: str, inferred: bool = False, notes: str = "", verification: dict | None = None) -> bool:
     """Insert or merge one result row per creator_id + normalized email.
 
     Returns True when a new email row was created.
@@ -259,12 +417,16 @@ def upsert_result(creator_id: str, email: str, source: str, source_url: str,
                 r["source"] = merge(r["source"], source)
                 r["source_url"] = merge(r["source_url"], source_url)
                 r["notes"] = merge(r["notes"], notes)
+                if verification:
+                    r.update(verification_status=verification["verification_status"], checked_at=verification["checked_at"])
                 return rows
         rows.append({"creator_id": creator_id, "email": email, "source": source,
                      "source_url": source_url, "inferred": "true" if inferred else "false",
                      "identity_status": identity_status, "verification_status": "pending",
                      "delivery_status": "not_sent", "gmail_message_id": "", "checked_at": "",
-                     "approved": "false", "notes": notes})
+                     "notes": notes})
+        if verification:
+            rows[-1].update(verification_status=verification["verification_status"], checked_at=verification["checked_at"])
         created = True
         return rows
 

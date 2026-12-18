@@ -5,7 +5,7 @@ secrets/gmail_credentials.json, then click Connect Gmail on the Emails page.
 The token is stored in secrets/gmail_token.json (never in CSV files).
 
 Sending rules:
-  * only approved addresses, only ones whose domain accepts mail
+  * only explicitly selected addresses whose domains accept mail
   * an address is sent to once unless "send again" is chosen
   * daily cap (GMAIL_DAILY_SEND_LIMIT) and a pause between messages (GMAIL_SEND_DELAY_SEC)
 
@@ -89,6 +89,7 @@ def connect() -> None:
                                           success_message="Gmail connected. You can close this tab.")
             SECRETS.mkdir(exist_ok=True)
             TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+            _profile_cache.clear()  # show the newly connected account
         except Exception as exc:
             _connect_state["error"] = f"Gmail connection didn't finish: {exc}"
         finally:
@@ -98,6 +99,7 @@ def connect() -> None:
 
 
 def disconnect() -> None:
+    _profile_cache.clear()
     if TOKEN_FILE.exists():
         TOKEN_FILE.unlink()
 
@@ -200,21 +202,34 @@ class Outbox:
 
     def plan(self, emails: list[str], allow_resend: bool) -> dict:
         """Which of the chosen addresses would be sent, and why the others are skipped."""
+        with self._lock:
+            return self._plan(emails, allow_resend)
+
+    @staticmethod
+    def _blocked(row, allow_resend):
+        if row is None:
+            return "not in the list"
+        if row["format_ok"] != "true" or row["domain_status"] not in SENDABLE_DOMAIN:
+            return "domain can't receive mail"
+        if row["delivery_status"] in {"bounced", "rejected", "delayed"}:
+            return f"delivery is {row['delivery_status']}"
+        if row["sent_at"] and not allow_resend:
+            return "already sent"
+        return ""
+
+    def _plan(self, emails: list[str], allow_resend: bool) -> dict:
+        if not isinstance(emails, list) or any(not isinstance(email, str) for email in emails):
+            raise ValueError("Select recipients before sending.")
         rows = {r["email"]: r for r in store.read_rows("emails")}
+        reserved = {job["email"] for job in self._queue} | {self.current}
         send, skipped = [], []
-        for e in emails:
-            r = rows.get(e)
-            if r is None:
-                skipped.append({"email": e, "reason": "not in the list"})
-            elif r["approved"] != "true":
-                skipped.append({"email": e, "reason": "not approved"})
-            elif r["format_ok"] != "true" or r["domain_status"] not in SENDABLE_DOMAIN:
-                skipped.append({"email": e, "reason": "domain can't receive mail"})
-            elif r["sent_at"] and not allow_resend:
-                skipped.append({"email": e, "reason": "already sent"})
+        for e in dict.fromkeys(email.strip().lower() for email in emails):
+            reason = "already scheduled" if e in reserved else self._blocked(rows.get(e), allow_resend)
+            if reason:
+                skipped.append({"email": e, "reason": reason})
             else:
                 send.append(e)
-        room = max(0, settings.gmail_daily_send_limit - sends_today() - len(self._queue))
+        room = max(0, settings.gmail_daily_send_limit - sends_today() - len(self._queue) - bool(self.current))
         for e in send[room:]:
             skipped.append({"email": e, "reason": "over today's send limit"})
         return {"send": send[:room], "skipped": skipped}
@@ -223,12 +238,14 @@ class Outbox:
         subject, body = (subject or "").strip(), (body or "").strip()
         if not subject or not body:
             raise ValueError("Write a subject and a message first.")
+        if not emails:
+            raise ValueError("Select recipients before sending.")
         if _credentials() is None:
             raise RuntimeError("Gmail isn't connected. Click Connect Gmail first.")
-        plan = self.plan(emails, allow_resend)
         with self._lock:
+            plan = self._plan(emails, allow_resend)
             for e in plan["send"]:
-                self._queue.append({"email": e, "subject": subject, "body": body})
+                self._queue.append({"email": e, "subject": subject, "body": body, "allow_resend": allow_resend})
             self._stop = False
             if plan["send"] and not self.running():
                 self.sent_this_batch = 0
@@ -238,12 +255,14 @@ class Outbox:
         return plan
 
     def _loop(self) -> None:
+        obs.bind(profile_id="gmail")
         service = None
         first = True
         while True:
             with self._lock:
                 if self._stop or not self._queue:
                     self.current = ""
+                    self._thread = None
                     return
                 job = self._queue.popleft()
                 self.current = job["email"]
@@ -252,13 +271,14 @@ class Outbox:
                 while time.time() < end and not self._stop:
                     time.sleep(0.5)
                 if self._stop:
-                    self.current = ""
-                    return
+                    continue
             first = False
             try:
                 service = service or _service()
                 with obs.span("gmail", "send"):
-                    self._send_one(service, job)
+                    sent = self._send_one(service, job)
+                if not sent:
+                    continue
                 obs.event(f"Outreach sent to {job['email']}", method="gmail", step="send")
                 self.sent_this_batch += 1
             except Exception as exc:
@@ -267,10 +287,11 @@ class Outbox:
                 with self._lock:  # stop the batch on errors (quota, auth) rather than hammering
                     self._queue.clear()
 
-    def _send_one(self, service, job: dict) -> None:
+    def _send_one(self, service, job: dict) -> bool:
         row = next((r for r in store.read_rows("emails") if r["email"] == job["email"]), None)
-        if row is None:
-            return
+        if reason := self._blocked(row, job["allow_resend"]):
+            obs.event(f"Skipped {job['email']}: {reason}", "warn", method="gmail", step="send")
+            return False
         msg = EmailMessage()
         msg["To"] = row["email"]
         msg["Subject"] = _render(job["subject"], row)
@@ -281,6 +302,7 @@ class Outbox:
         _update_email(row["email"], subject=msg["Subject"], gmail_message_id=sent["id"],
                       gmail_thread_id=sent.get("threadId", ""), sent_at=now_iso(),
                       delivery_status="no_bounce_yet", bounce_code="", bounce_reason="")
+        return True
 
 
 outbox = Outbox()

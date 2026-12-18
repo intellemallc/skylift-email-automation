@@ -1,9 +1,13 @@
 "use strict";
 const Desk = {
-  async api(path, body) {
-    const options = body === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)};
+  async api(path, body, contentType = "application/json") {
+    const options = body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body: contentType === "application/json" ? JSON.stringify(body) : body,
+    };
     const response = await fetch(path, options);
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
     return data;
   },
@@ -18,6 +22,16 @@ const Desk = {
     return value < 1000 ? `${value.toFixed(0)} ms` : `${(value / 1000).toFixed(2)} s`;
   },
   date(value) { return value ? new Date(value).toLocaleString() : "—"; },
+  browserStatus(state) {
+    return {
+      offline: "Browser closed",
+      idle: "Browser ready",
+      busy: "Running",
+      paused: "Needs your attention",
+      error: "Needs review",
+      setup: "Setup browser open",
+    }[state] || state;
+  },
   status(id, text, error=false) {
     const element=document.getElementById(id); element.textContent=text; element.classList.toggle("error",error);
   },
@@ -37,12 +51,12 @@ function mountConsole() {
   skip.href = "#main"; document.body.prepend(skip);
   const brand = Desk.node("a", undefined, "app-brand"); brand.href = "/";
   const mark = Desk.node("span", "\u2197", "app-mark"); mark.setAttribute("aria-hidden", "true");
-  brand.append(mark, Desk.node("span", "Creator desk"));
+  brand.append(mark, Desk.node("span", "Creator Desk"));
   host.append(brand, Desk.node("p", "Discovery & outreach", "app-caption"));
   const nav = document.createElement("nav"); nav.setAttribute("aria-label", "Main navigation");
   const groups = [
-    ["Your workflow", [["/settings", "Setup", "1"], ["/", "Discover", "2"], ["/emails", "Outreach", "3"]]],
-    ["Understand your runs", [["/observability", "Activity & timing", "\u25f7"], ["/captures", "Capture review", "\u25a7"]]],
+    ["Workspace", [["/", "Discover", "⌕"], ["/emails", "Outreach", "✉"], ["/settings", "Settings", "⚙"]]],
+    ["Run details", [["/observability", "Activity & timing", "\u25f7"], ["/captures", "Capture review", "\u25a7"]]],
   ];
   const path = location.pathname.replace(/\/$/, "") || "/";
   for (const [label, links] of groups) {
@@ -90,3 +104,68 @@ function mountConsoleTabs() {
 }
 mountConsole();
 mountConsoleTabs();
+
+function mountMonitor() {
+  const main = document.getElementById("main");
+  const path = location.pathname.replace(/\/$/, "") || "/";
+  if (!main || !["/", "/emails", "/settings"].includes(path)) return;
+  const bar = Desk.node("section", undefined, "monitor-bar");
+  bar.setAttribute("aria-label", "System status");
+  main.prepend(bar);
+  let request;
+  let running = false;
+
+  function item(text, href, tone = "") {
+    const link = Desk.node("a", text, "monitor-item " + tone);
+    link.href = href;
+    return link;
+  }
+
+  function render(data) {
+    const items = [];
+    const discovery = data.discovery;
+    if (discovery.active) {
+      const busy = discovery.profiles.filter(profile => profile.progress);
+      const names = busy.map(profile => profile.current ? `${profile.name} · ${profile.current.name || "Creator"}` : profile.name);
+      const label = busy.length ? `${busy.length} running · ${names.slice(0, 2).join(" / ")}` : "Discovery starting";
+      const activity = item(label, "/#activity", "live");
+      if (names.length > 2) activity.title = names.join(" / ");
+      items.push(activity);
+    }
+    if (data.review) items.push(item(`${data.review} need review`, "/?view=review#records", "alert"));
+    if (data.failed) items.push(item(`${data.failed} failed`, "/?view=failed#records", "alert"));
+    if (data.bounces) items.push(item(`${data.bounces} bounced`, "/emails?delivery=bounced#emails-table", "alert"));
+    if (data.alerts.length) {
+      const alert = item("System alert", "/#activity", "alert");
+      alert.title = data.alerts.at(-1);
+      items.push(alert);
+    }
+    const key = JSON.stringify(items.map(link => [link.textContent, link.href, link.title]));
+    if (bar.dataset.items !== key) {
+      bar.dataset.items = key;
+      bar.replaceChildren(...(items.length ? items : [Desk.node("span", "No items need attention")]));
+    }
+  }
+
+  Desk.refreshMonitor = () => {
+    if (!request) request = Desk.api("/api/monitor").then(data => {
+      running = data.discovery.active;
+      render(data);
+      document.dispatchEvent(new CustomEvent("desk-monitor", {detail: data}));
+    }).catch(() => {
+      delete bar.dataset.items;
+      bar.replaceChildren(Desk.node("span", "Live status unavailable"));
+    }).finally(() => { request = null; });
+    return request;
+  };
+
+  async function poll() {
+    if (!document.hidden) await Desk.refreshMonitor();
+    setTimeout(poll, running ? 1500 : 4000);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) Desk.refreshMonitor();
+  });
+  poll();
+}
+mountMonitor();

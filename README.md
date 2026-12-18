@@ -2,9 +2,9 @@
 
 One application serves profile setup, creator discovery, model/capture review, operational logs, latency comparisons, and Gmail outreach. There is no application login. YouTube, LinkedIn, extensions and Gmail still use their own account connections.
 
-## Start and test
+## Start the console
 
-Run these commands yourself in PowerShell from the project folder:
+In PowerShell, go to the project folder and start the console:
 
 ```powershell
 cd D:\Intellema\Email-Auto
@@ -22,18 +22,22 @@ uv run python -m unittest discover -s tests -t . -v
 
 Browser fixture tests are opt-in with `$env:RUN_BROWSER_TESTS="1"`. They require Chrome/Playwright execution permission. The normal test suite uses local fixtures and mocked provider responses. Tests do not verify live account integrations.
 
-## First use
+## Run discovery and prepare outreach
 
-The sidebar follows the working order: **Setup**, **Discover**, **Outreach**. **Activity & timing** and **Capture review** hold diagnostics and model testing.
+1. Select or create a profile in **Settings**, then use **Open setup browser** to connect its accounts. Choose and save the discovery methods you plan to use.
+2. In **Discover**, import a CSV, XLSX, or XLS file. Include **Creator Name** and **YouTube Link** in the first row of each data sheet. The older `name` and `youtube_url` headers work too. Uploads can be up to 10 MB, and expanded XLSX workbooks can be up to 128 MB. The import shows row errors and skips channels already in the list.
+3. Select individual creators or **Select all creators** across every page. Use **Assign profile** to set a profile for the selection or leave assignment automatic. Click **Run Discovery**. Open **Activity & logs** to follow execution and respond to browser prompts.
+4. Open **View Results** for a creator to review sources, check verification status, and copy the discovered emails. In **Outreach**, import the contacts, explicitly select your recipients, and review the message before sending.
 
-1. On **Setup**, choose a profile, connect its browser accounts, select discovery methods, and configure your model. Follow the four numbered sections. Save before leaving.
-2. Use **Save & test connection** to check available models. To test inference, open **Capture review**. Start with **Test text**, then choose **Test image + text**, select a saved capture and send. Requests use the saved URL, model and API key; the image prompt is filled from the instructions file. The response and elapsed time are displayed and recorded.
-3. On **Discover**, add a creator or expand CSV import. Creators enter the queue first. **Start discovery** runs queued creators; optional limits and retries are under **Run options**.
-If a stale browser is found before starting a creator, the worker reopens it. If the browser or working tab closes during a creator, that task fails, the run stops, and later creators remain queued. An unsuccessful method followed by empty results is also recorded as failed. Emails already saved remain available. Restart the app and explicitly retry the failed creator after reviewing its error.
+If a provider request fails or YouTube verification cannot finish, discovery records the source and continues where possible. Use **Needs review** to find affected creators. In **View Results**, enter a manually found email or choose **Checked, no email** for that source. The creator becomes **Completed** once the remaining failed sources have been checked.
 
-4. Watch the current creator and method. **Stop run** leaves interrupted work paused. Open **Found emails** to review results or export them. The next-step banner recommends an action from the actual queue and session state.
-5. On **Activity & timing**, choose a run and switch between history, timing comparison, event log and model requests. Capture review is also available from this page.
-6. On **Outreach**, connect Gmail, import discovered recipients, review addresses and approvals, then prepare your message. A final confirmation shows the sending batch.
+Each executing profile has its own browser directory and worker. Configure **Maximum simultaneous profiles** under **Settings → Runtime settings → Discovery limits and pacing**. The default is one. The scheduler applies the lower of the configured limit and the logical CPU count, and starts one profile at a time when available RAM is below the displayed reserve. Increase the configured limit after checking actual profile workloads, including extensions and provider limits.
+
+To use Exa for contact discovery, select **Websites & search** and set the provider to **Exa Answer** in **Settings**. Add your key under **Runtime settings → Credentials**. With Websites & search as the only selected method, discovery runs without opening a browser. Exa searches for one public business email per creator. The app saves an address that appears in a cited source.
+
+## Diagnostics and model setup
+
+Open **Activity & timing** for run history, timing comparisons, events, and model requests. In **Settings**, use **Save & test connection** to list available models. To test a model response, open **Capture review** and choose **Test text** or **Test image + text**. The image test uses a saved capture and the configured prompt.
 
 Model requests use the **OpenAI Python SDK** by default: `OpenAI(base_url=..., api_key=...)` and `client.chat.completions.create(...)`. Image requests contain the cropped image as a base64 data URL followed by the saved prompt, with `max_tokens=1024`. The configured timeout is respected and automatic retries are disabled. Capture review selects **Backend - OpenAI Python SDK** by default; Playwright HTTP, Python HTTP and browser requests are available under **Connection options**. For browser requests, paste the key in the password field for that request; the model server must allow the dashboard's origin through CORS. Failed inference is not automatically resent through another connection.
 
@@ -49,23 +53,27 @@ It prints the effective model URL, configured proxy hostnames, timeout and the r
 
 When a connection resets, use **Check connection (no generation)** on Capture review. This requests the model list without running inference. Expand **Connection diagnostics** to see the effective URL, model, timeout and proxy hostnames without credentials. On the GPU PC, open the ngrok inspector at `http://localhost:4040` and check whether the failed POST arrived and what the upstream model server returned. Streaming cannot repair a connection that fails before response headers or a server that crashes. The app reports the failure stage and keeps the underlying exception; it does not change proxy settings or retry inference automatically.
 
-For the GPU-hosted endpoint, configure `MODEL_BASE_URL`, the exact `MODEL_NAME`, `MODEL_API_KEY` and `MODEL_TIMEOUT_SEC` in `.env`. Restart after changing the key or timeout. Saved URL/name overrides also appear on Setup. Slow inference may need several minutes; Capture review displays elapsed waiting time. No live inference is performed until you click Send.
+For a GPU-hosted endpoint, set the URL and exact model name under **Settings → Model connection**. Set the API key and timeout under **Runtime settings**. Capture review displays elapsed waiting time after you click **Send**.
+
+In **Settings → Model connection → Hosted model**, use **Start model** or **Stop model**. The status refreshes while Settings is open. The console uses the saved HTTPS host and model API key for its `/v1/start-model`, `/v1/stop-model`, and `/v1/model-status` requests. Restart is available through the local `POST /api/model/hosted/restart` JSON endpoint.
+
+Use **Settings → Runtime settings → Credentials → Save API keys** to save the model and Exa keys locally. A saved key field is cleared and displays **Key saved**. The hosted status check runs separately, so you can save credentials while the model host is unavailable.
 
 ## Pages
 
 | Page | Purpose |
 |---|---|
-| `/` | Creator import, queue, start/stop, current stage, results, usage and recent activity |
+| `/` | CSV and Excel import, creator selection, profile assignment, discovery progress and results |
 | `/settings` | Create/select browser profiles, setup/session commands, discovery methods, model URL/name/prompt and CSV downloads |
 | `/observability` | Persistent runs, correlated events, stage/operation timing, run-to-run comparisons and model evidence |
 | `/captures` | Text-only connection tests, saved image/OCR preview, exact image prompt and model responses |
-| `/emails` | Verification, Gmail connection, outreach approval/sending and bounce checks |
+| `/emails` | Verification, Gmail connection, explicit recipient selection, sending and bounce checks |
 
 The separate capture server on port 8766 has been removed. Capture review is part of the same dashboard.
 
 ## Configuration
 
-`.env.example` documents startup values. `.env` has been organized into application, model, discovery, pacing, service limits, outreach and optional-provider sections. Existing configured values are preserved and duplicate keys are removed.
+**Settings → Runtime settings** saves API credentials, limits, pacing, and operating preferences to the local `.env` file. Credentials are write-only in the console. Browser and startup settings take effect after restarting Creator Desk. Values supplied by the operating environment are read-only in the console. `.env.example` documents startup values for managed deployments.
 
 Common settings:
 
@@ -80,9 +88,9 @@ MODEL_API_KEY=not-needed
 CAPTCHA_PROVIDER=glm
 ```
 
-For a replacement hosted pod, change the URL in **Setup** and save. `MODEL_API_KEY` is optional for an unauthenticated local/pod API; real keys belong in `.env`. Save the model name actually advertised by the endpoint.
+For a replacement hosted pod, change the URL and save the model name advertised by the endpoint in **Settings**. The API key is optional for an unauthenticated endpoint.
 
-Dashboard-saved model URL/name/prompt, discovery methods and search provider take precedence over startup defaults. They are stored in `data/settings.csv`. **Restore .env workflow defaults** reapplies the currently loaded startup values and the default prompt file. Restart after editing `.env`.
+The model URL, model name, prompt, discovery methods, and search provider use settings saved in `data/settings.csv`. Those settings take precedence over their startup defaults.
 
 The default prompt lives in `prompts/image-grid.txt`. Once a prompt has been saved through Settings, that CSV preference is active. Edit it in Settings or restore defaults after changing the file.
 

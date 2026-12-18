@@ -12,11 +12,13 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import sys
 import time
 
 from config import settings
 from core import browser_manager as bm
+from core.application import single_instance
 from core import csv_storage as store
 from core import task_manager as tm
 
@@ -50,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("setup", help="open the profile in a normal browser for manual sign-in")
     sub.add_parser("close", help="close any browser still using the profile (e.g. running in background)")
     sub.add_parser("check", help="check YouTube sign-in and extensions in the automation browser")
-    p_imp = sub.add_parser("import", help="import creators from a CSV file")
+    p_imp = sub.add_parser("import", help="import creators from a CSV or Excel file")
     p_imp.add_argument("file")
     p_add = sub.add_parser("add", help="add one creator by name and YouTube link")
     p_add.add_argument("name")
@@ -75,13 +77,23 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, indent=2))
         return 0 if report["check"]["reachable"] else 1
 
-    store.ensure_files()
-
     if cmd == "dashboard":
         import dashboard
         dashboard.serve(open_browser=not getattr(args, "no_open", False))
         return 0
 
+    if cmd in {"status", "close"}:
+        return _command(cmd, args)
+    try:
+        with single_instance():
+            store.ensure_files()
+            return _command(cmd, args)
+    except (RuntimeError, ValueError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
+def _command(cmd, args) -> int:
     if cmd == "setup":
         try:
             bm.open_setup_browser()
@@ -101,8 +113,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if cmd == "import":
-        with open(args.file, encoding="utf-8-sig") as f:
-            summary = tm.import_csv_text(f.read())
+        path = Path(args.file)
+        if path.suffix.lower() in {".xlsx", ".xls"}:
+            summary = tm.import_excel(path.read_bytes(), legacy=path.suffix.lower() == ".xls")
+        else:
+            summary = tm.import_csv_text(path.read_text(encoding="utf-8-sig"))
         print(f"Added {summary['added']}, duplicates {summary['duplicates']}, invalid {summary['invalid']}")
         for row in summary["invalid_rows"]:
             print(f"  line {row['line']}: {row['youtube_url']!r} - {row['reason']}")
@@ -117,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         print(("Added " if info["added"] else "Already in the list: ") + f"{info['name']} ({info['task_id']})")
         if not args.run:
             return 0
-        if info["status"] in (tm.COMPLETED, tm.FAILED):
+        if info["status"] in (tm.COMPLETED, tm.PARTIAL, tm.FAILED):
             tm.requeue(task_ids=[info["task_id"]])
         cmd = "run-one"
         run_ids = [info["task_id"]]
@@ -159,7 +174,6 @@ def main(argv: list[str] | None = None) -> int:
         runner.close_browser()
         _wait_runner(runner)
         return 0
-    parser.print_help()
     return 1
 
 

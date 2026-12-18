@@ -28,16 +28,16 @@ SCHEMAS: dict[str, list[str]] = {
     "evidence": ["creator_id", "method", "updated_at", "payload"],
     "input": ["creator_id", "name", "youtube_url"],
     "tasks": ["task_id", "creator_id", "status", "assigned_profile", "current_step",
-              "attempts", "updated_at", "error"],
+              "attempts", "updated_at", "error", "review_issues", "reviewed_at", "preferred_profile", "source_status"],
     "usage": ["timestamp", "task_id", "profile_id", "provider", "event", "searches",
               "credits_used", "remaining_credits", "cost_usd"],
     # Emails page: addresses the operator manages, their checks and Gmail delivery tracking.
     "emails": ["email", "creator_id", "name", "added_at", "format_ok", "domain_status", "flags",
-               "verification_status", "approved", "subject", "gmail_message_id", "gmail_thread_id",
+               "verification_status", "subject", "gmail_message_id", "gmail_thread_id",
                "sent_at", "delivery_status", "bounce_code", "bounce_reason", "checked_at"],
     "results": ["creator_id", "email", "source", "source_url", "inferred", "identity_status",
                 "verification_status", "delivery_status", "gmail_message_id", "checked_at",
-                "approved", "notes"],
+                "notes"],
 }
 
 _lock = threading.RLock()

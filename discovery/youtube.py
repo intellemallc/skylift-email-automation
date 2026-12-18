@@ -92,6 +92,19 @@ def about_url(channel_url: str) -> str:
     return channel_url.rstrip("/") + "/about?hl=en"
 
 
+def business_email_review(status: str) -> str:
+    if status.startswith("hidden_captcha_"):
+        reason = status.removeprefix("hidden_captcha_").replace("_", " ")
+        return f"YouTube verification did not complete ({reason}). Check View email address manually."
+    if status in {"hidden_youtube_limit", "hidden_daily_reveal_limit"}:
+        return "The YouTube email reveal limit was reached. Check the business email manually later."
+    if status == "hidden_sign_in_required":
+        return "Sign in to YouTube and check View email address manually."
+    if status.startswith("hidden_") and status != "hidden_reveal_off":
+        return "YouTube did not reveal the business email. Check View email address manually."
+    return ""
+
+
 # ---------------------------------------------------------------- page checks
 
 def _pace(page, hooks: Hooks, before: str) -> None:
@@ -336,7 +349,11 @@ def discover(page, creator: dict, hooks: Hooks) -> dict:
 
     # Step 3: hidden business email ("View email address").
     hooks.step("business_email")
-    status, email = _business_email(page, hooks, before_reveal)
+    try:
+        status, email = _business_email(page, hooks, before_reveal)
+    except PlaywrightError:
+        hooks.check_stop()
+        status, email = "hidden_captcha_browser_error", ""
     evidence["business_email_status"] = status
     evidence["business_email"] = email
     hooks.log(f"Business email: {status}" + (f" ({email})" if email else ""))
@@ -351,15 +368,15 @@ def _wait_out_blocks(page, hooks: Hooks, url: str) -> None:
     if settings.yt_reveal_email == "auto":
         raise SkipTask(f"Automatic run blocked ({kind}); saved browser session needs attention")
     decision = hooks.intervene(kind, message, resolved=lambda: detect_block(page) is None)
-    if decision == "skip":
-        raise SkipTask(f"Skipped by operator ({kind})")
-    if decision in ("stop", "timeout"):
+    if decision == "stop":
         raise StopRun(f"Run stopped while waiting for the operator ({kind})")
+    if decision in ("skip", "timeout"):
+        raise SkipTask(f"YouTube channel check was skipped ({kind}). Open the channel manually.")
     if "/about" not in page.url:
         _pace(page, hooks, "reopening the channel after sign-in or verification")
         page.goto(url, wait_until="domcontentloaded")
     if detect_block(page):
-        raise StopRun(f"Still blocked after intervention ({kind})")
+        raise SkipTask(f"YouTube is still blocked ({kind}). Open the channel manually.")
 
 
 def _business_email(page, hooks: Hooks, before: set[str]) -> tuple[str, str]:
@@ -394,9 +411,9 @@ def _business_email(page, hooks: Hooks, before: set[str]) -> tuple[str, str]:
             "Sign in (use Open setup browser after stopping if Google refuses here), or skip.",
             resolved=lambda: not re.search(r"sign in", container.inner_text(), re.I),
         )
-        if decision in ("stop", "timeout"):
+        if decision == "stop":
             raise StopRun("Run stopped: YouTube sign-in needed for business emails")
-        if decision == "skip" or re.search(r"sign in", container.inner_text(), re.I):
+        if decision in ("skip", "timeout") or re.search(r"sign in", container.inner_text(), re.I):
             return "hidden_sign_in_required", ""
 
     allowed, reason = hooks.reveal_allowed()
@@ -427,12 +444,7 @@ def _business_email(page, hooks: Hooks, before: set[str]) -> tuple[str, str]:
         button.click()
         hooks.note_reveal()
         if mode == "auto":
-            try:
-                return _automatic_reveal(page, hooks, revealed)
-            except PlaywrightError:
-                hooks.check_stop()
-                hooks.log("CAPTCHA: browser interaction failed; continuing without a hidden email")
-                return "hidden_captcha_browser_error", ""
+            return _automatic_reveal(page, hooks, revealed)
         page.wait_for_timeout(1500)
         message = "Solve the CAPTCHA under 'View email address' in the browser and press Submit."
     else:
@@ -443,7 +455,7 @@ def _business_email(page, hooks: Hooks, before: set[str]) -> tuple[str, str]:
         return "hidden_youtube_limit", ""
     if not revealed():
         decision = hooks.intervene("captcha", message, resolved=lambda: bool(revealed()))
-        if decision in ("stop", "timeout") and not revealed():
+        if decision == "stop":
             raise StopRun("Run stopped while waiting for the business email CAPTCHA")
         if mode == "manual" and revealed():
             hooks.note_reveal()

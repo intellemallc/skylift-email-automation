@@ -1,8 +1,9 @@
-// Emails page: free checks, approval, sending from the connected Gmail, bounce tracking.
+// Emails page: free checks, sending from the connected Gmail, and bounce tracking.
 // All text goes in with textContent (addresses and names come from user input).
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
+if (location.hash === "#manual-addresses") $("#manual-addresses").open = true;
 const DELIVERY = {
   not_sent: "Not sent",
   no_bounce_yet: "Sent, no bounce yet",
@@ -27,22 +28,16 @@ let wasSending = false;
 
 let rows = [];
 let gmail = null;
-let filter = "all";
+const requestedFilter = new URLSearchParams(location.search).get("delivery");
+let filter = FILTERS.includes(requestedFilter) ? requestedFilter : "all";
 const selected = new Set();
 let lastBounceCheck = 0;
 let justAdded = new Set();
 
 // ------------------------------------------------------------------ helpers
 
-async function api(path, options = {}) {
-  const res = await fetch(path, options);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
-}
-const post = (path, body) => api(path, {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
-});
+const api = Desk.api;
+const post = (path, body = {}) => Desk.api(path, body);
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -126,13 +121,6 @@ function renderTable() {
       box.checked ? selected.add(r.email) : selected.delete(r.email);
       renderBulk();
     });
-    const approve = el("input", { type: "checkbox", checked: r.approved === "true", "aria-label": `Approve ${r.email}` });
-    approve.addEventListener("change", async () => {
-      try {
-        await post("/api/emails/approve", { emails: [r.email], approved: approve.checked });
-        r.approved = approve.checked ? "true" : "false";
-      } catch (err) { toast(err.message, true); approve.checked = !approve.checked; }
-    });
     const flags = r.flags ? r.flags.split(";").map((f) => f.replace("_", " ")).join(", ") : "";
     const domainText = r.format_ok !== "true" ? "Not a valid address" : (DOMAIN[r.domain_status] || r.domain_status);
     tbody.append(el("tr", { class: justAdded.has(r.email) ? "is-new" : selected.has(r.email) ? "is-current" : "" },
@@ -141,7 +129,6 @@ function renderTable() {
       el("td", { text: r.name || "" }),
       el("td", {}, el("span", { class: `status ${r.verification_status === "invalid" ? "failed" : r.verification_status === "risky" ? "paused" : "queued"}`, text: domainText }),
         flags ? el("div", { class: "data", text: flags }) : null),
-      el("td", {}, approve),
       el("td", {}, el("span", { class: `status d-${r.delivery_status}`, text: DELIVERY[r.delivery_status] || r.delivery_status })),
       el("td", { class: "note", text: r.bounce_code ? `${r.bounce_code} ${r.bounce_reason}` : r.bounce_reason }),
       el("td", { class: "when", text: ago(r.sent_at), title: r.sent_at })));
@@ -154,17 +141,17 @@ function renderTable() {
   renderBulk();
 }
 
-// Selected rows if any; otherwise every approved address not emailed yet.
 function sendTargets() {
-  if (selected.size) return [...selected];
-  const resend = $("#resend").checked;
-  const sendable = (r) => r.format_ok === "true" && ["mx_ok", "a_record_only"].includes(r.domain_status);
-  return rows.filter((r) => r.approved === "true" && sendable(r) && (resend || !r.sent_at)).map((r) => r.email);
+  return [...selected];
 }
 
 function renderBulk() {
   for (const e of [...selected]) if (!rows.some((r) => r.email === e)) selected.delete(e);
   $("#bulk-count").textContent = selected.size ? `${selected.size} selected` : "Nothing selected";
+  const shown = shownRows();
+  const checked = shown.filter(row => selected.has(row.email)).length;
+  $("#select-all").checked = shown.length > 0 && checked === shown.length;
+  $("#select-all").indeterminate = checked > 0 && checked < shown.length;
   document.querySelectorAll("[data-bulk]").forEach((b) => (b.disabled = selected.size === 0));
   const targets = sendTargets();
   const connected = !!(gmail && gmail.connected);
@@ -177,9 +164,7 @@ function renderBulk() {
     ? "Connect Gmail to send."
     : selected.size
       ? `Goes to the ${selected.size} selected address${selected.size === 1 ? "" : "es"}.`
-      : targets.length
-        ? `Goes to every approved address not emailed yet (${targets.length}). Select rows to send to fewer.`
-        : "Nothing waiting to send. Add addresses, or approve some in the list.";
+      : "Select at least one recipient to send.";
 }
 
 function renderGmail() {
@@ -315,9 +300,7 @@ document.querySelectorAll("[data-bulk]").forEach((b) => b.addEventListener("clic
   const action = b.dataset.bulk;
   if (action === "remove" && !confirm(`Remove ${emails.length} address${emails.length === 1 ? "" : "es"} from the list?`)) return;
   try {
-    if (action === "approve" || action === "unapprove") {
-      await post("/api/emails/approve", { emails, approved: action === "approve" });
-    } else if (action === "recheck") {
+    if (action === "recheck") {
       await post("/api/emails/recheck", { emails });
     } else {
       await post("/api/emails/remove", { emails });
@@ -335,6 +318,7 @@ $("#compose").addEventListener("submit", async (e) => {
   showError("#compose-error", "");
   const allow_resend = $("#resend").checked;
   const emails = sendTargets();
+  if (!emails.length) return showError("#compose-error", "Select recipients before sending.");
   await saveTemplate();
   try {
     const plan = await post("/api/gmail/plan", { emails, allow_resend });
@@ -353,7 +337,7 @@ $("#compose").addEventListener("submit", async (e) => {
       dlg.removeEventListener("close", onClose);
       if (dlg.returnValue !== "send") return;
       try {
-        const r = await post("/api/gmail/send", { subject, body, emails, allow_resend });
+        const r = await post("/api/gmail/send", { subject, body, emails: plan.send, allow_resend });
         toast(`Sending ${r.send.length} email${r.send.length === 1 ? "" : "s"}. Bounces are checked every minute for the next 15 minutes.`);
         lastSendActivity = Date.now();
         await refresh();

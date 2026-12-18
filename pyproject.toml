@@ -9,7 +9,9 @@ dependencies = [
     "google-api-python-client>=2.204.1",
     "google-auth-oauthlib>=1.5.0",
     "openai>=1.0.0",
+    "openpyxl>=3.1.5",
     "playwright>=1.45",
+    "xlrd>=2.0.2",
 ]
 
 [tool.uv]

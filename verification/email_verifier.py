@@ -90,11 +90,8 @@ def check(email: str) -> dict:
 
 # ---------------------------------------------------------------- emails.csv
 
-def add_emails(text: str, creator_id: str = "", name: str = "", approved: bool = False) -> dict:
-    """Add addresses (any separators) to emails.csv and run the free checks on new ones.
-
-    `approved` is True when the operator typed the addresses in themselves.
-    """
+def add_emails(text: str, creator_id: str = "", name: str = "") -> dict:
+    """Add addresses and run the free checks on new ones."""
     from discovery.youtube import EMAIL_RE
 
     found = []
@@ -104,62 +101,48 @@ def add_emails(text: str, creator_id: str = "", name: str = "", approved: bool =
             found.append(e)
     bad_tokens = [t for t in re.split(r"[\s,;]+", text or "") if t and "@" in t
                   and normalize_email(t) not in found]
-    added, existing = [], 0
+    added = _add_entries((email, creator_id, name) for email in found)
+    return {"added": added, "existing": len(found) - added, "unreadable": bad_tokens[:20]}
+
+
+def _add_entries(entries) -> int:
+    known = {row["email"] for row in store.read_rows("emails")}
+    checked = []
+    for email, creator_id, name in entries:
+        if email in known:
+            continue
+        known.add(email)
+        checked.append({"email": email, "creator_id": creator_id, "name": name, "added_at": now_iso(),
+                        "delivery_status": "not_sent", **check(email)})
     with store.locked():
         rows = store.read_rows("emails")
-        known = {r["email"] for r in rows}
-        for e in found:
-            if e in known:
-                existing += 1
-                continue
-            row = {"email": e, "creator_id": creator_id, "name": name, "added_at": now_iso(),
-                   "approved": "true" if approved else "false", "delivery_status": "not_sent"}
-            row.update(check(e))
-            rows.append(row)
-            known.add(e)
-            added.append(e)
-        store.write_rows("emails", rows)
-    return {"added": len(added), "existing": existing, "unreadable": bad_tokens[:20]}
+        known = {row["email"] for row in rows}
+        added = [row for row in checked if row["email"] not in known]
+        if added:
+            store.write_rows("emails", rows + added)
+    return len(added)
 
 
 def import_from_results() -> dict:
     """Copy discovered emails (results.csv) to the Emails page, keeping creator links."""
     creators = {c["creator_id"]: c["name"] for c in store.read_rows("input")}
-    added = 0
-    for r in store.read_rows("results"):
-        added += add_emails(r["email"], r["creator_id"], creators.get(r["creator_id"], ""))["added"]
-    return {"added": added}
+    return {"added": _add_entries((row["email"], row["creator_id"], creators.get(row["creator_id"], ""))
+                                   for row in store.read_rows("results"))}
 
 
 def recheck(emails: list[str] | None = None) -> int:
-    count = 0
+    chosen = set(emails or ())
+    checks = {row["email"]: check(row["email"]) for row in store.read_rows("emails")
+              if not chosen or row["email"] in chosen}
 
     def fix(rows):
-        nonlocal count
         for r in rows:
-            if emails and r["email"] not in emails:
-                continue
-            r.update(check(r["email"]))
-            count += 1
+            if r["email"] in checks:
+                r.update(checks[r["email"]])
         return rows
 
     store.update_rows("emails", fix)
-    return count
-
-
-def set_approved(emails: list[str], approved: bool) -> int:
-    count = 0
-
-    def fix(rows):
-        nonlocal count
-        for r in rows:
-            if r["email"] in emails:
-                r["approved"] = "true" if approved else "false"
-                count += 1
-        return rows
-
-    store.update_rows("emails", fix)
-    return count
+    return len(checks)
 
 
 def remove(emails: list[str]) -> int:

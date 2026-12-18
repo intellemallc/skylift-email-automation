@@ -10,13 +10,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent
+ENV_FILE = ROOT_DIR / ".env"
+INHERITED_ENV = frozenset(key.upper() for key in os.environ)
 
 
 def _load_dotenv(path: Path) -> None:
     """Minimal .env loader: KEY=VALUE lines, '#' comments. Real env vars win."""
     if not path.exists():
         return
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -25,7 +27,7 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key, value)
 
 
-_load_dotenv(ROOT_DIR / ".env")
+_load_dotenv(ENV_FILE)
 
 
 def _str(name: str, default: str) -> str:
@@ -37,6 +39,10 @@ def _int(name: str, default: int | None) -> int | None:
     if value == "":
         return default
     return int(value)
+
+
+def _daily_limit(name: str, default: int) -> int | None:
+    return None if os.environ.get(name, "").strip().lower() == "unlimited" else _int(name, default)
 
 
 def _float(name: str, default: float) -> float:
@@ -78,6 +84,7 @@ class Settings:
 
     page_timeout_ms: int = _int("PAGE_TIMEOUT_MS", 30000) or 30000
     delay_between_tasks_sec: float = _float("DELAY_BETWEEN_TASKS_SEC", 5.0)
+    discovery_concurrency: int = max(1, _int("DISCOVERY_CONCURRENCY", 1) or 1)
     max_attempts: int = _int("MAX_ATTEMPTS", 3) or 3
     # How long to wait for the operator during CAPTCHA / sign-in pauses. 0 = forever.
     intervention_timeout_sec: int = _int("INTERVENTION_TIMEOUT_SEC", 900) or 0
@@ -88,8 +95,8 @@ class Settings:
     #   manual = pause and let the operator do everything
     #   off    = never touch it
     yt_reveal_email: str = _str("YT_REVEAL_EMAIL", "auto").lower()
-    # Reveals per profile per day (YouTube limits these). Blank = no local limit.
-    yt_reveal_daily_limit: int | None = _int("YT_REVEAL_DAILY_LIMIT", 10)
+    # Reveals per profile per day. Use "unlimited" to remove the local cap.
+    yt_reveal_daily_limit: int | None = _daily_limit("YT_REVEAL_DAILY_LIMIT", 10)
     # Random pause (seconds) before YouTube navigation, reading and reveal actions.
     yt_step_delay_min: float = _float("YT_STEP_DELAY_MIN", 3.0)
     yt_step_delay_max: float = _float("YT_STEP_DELAY_MAX", 5.0)
@@ -111,7 +118,7 @@ class Settings:
     # google | exa | google,exa | exa,google | off
     search_engine: str = _str("SEARCH_ENGINE", "google").lower()
     exa_api_key: str = field(default=os.environ.get("EXA_API_KEY", "").strip(), repr=False)
-    exa_daily_search_limit: int | None = _int("EXA_DAILY_SEARCH_LIMIT", 100)
+    exa_daily_search_limit: int | None = _daily_limit("EXA_DAILY_SEARCH_LIMIT", 100)
     exa_daily_budget_usd: float | None = (float(os.environ["EXA_DAILY_BUDGET_USD"])
                                           if os.environ.get("EXA_DAILY_BUDGET_USD", "").strip() else None)
     search_results_per_query: int = _int("SEARCH_RESULTS_PER_QUERY", 5) or 5
@@ -123,7 +130,7 @@ class Settings:
     linkedin_extension_timeout_sec: float = _float("LINKEDIN_EXTENSION_TIMEOUT_SEC", 15.0)
     # Only reveal profiles linked to/from the channel (protects paid credits).
     linkedin_require_confirmed: bool = _bool("LINKEDIN_REQUIRE_CONFIRMED", False)
-    linkedin_daily_profile_limit: int | None = _int("LINKEDIN_DAILY_PROFILE_LIMIT", 30)
+    linkedin_daily_profile_limit: int | None = _daily_limit("LINKEDIN_DAILY_PROFILE_LIMIT", 30)
     # Random pause (seconds) before LinkedIn navigation and extension actions.
     linkedin_step_delay_min: float = _float("LINKEDIN_STEP_DELAY_MIN", 3.0)
     linkedin_step_delay_max: float = _float("LINKEDIN_STEP_DELAY_MAX", 5.0)

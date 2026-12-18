@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from config import settings
 from core import csv_storage as store
+from core.task_manager import review_issues
 
 _context = ContextVar("workflow_context", default={})
 
@@ -66,7 +67,7 @@ def span(method: str, step: str, *, kind="operation", detail=""):
 def begin_run(task_ids: list[str]) -> str:
     run_id = "run_" + uuid4().hex[:12]
     bind(run_id=run_id, task_id="", creator_id="", attempt="", method="", step="")
-    store.append_row("runs", {"run_id": run_id, "profile_id": settings.profile_id,
+    store.append_row("runs", {"run_id": run_id, "profile_id": context()["profile_id"],
                              "started_at": timestamp(), "status": "running", "task_count": len(task_ids)})
     return run_id
 
@@ -74,8 +75,9 @@ def begin_run(task_ids: list[str]) -> str:
 def finish_run(run_id: str, started: float, task_ids: list[str], *, stopped=False, error=False) -> None:
     tasks = [row for row in store.read_rows("tasks") if row["task_id"] in task_ids]
     failed = sum(row["status"] == "failed" for row in tasks)
-    processed = sum(row["status"] in ("failed", "completed") for row in tasks)
-    state = "failed" if error else "stopped" if stopped else "completed_with_errors" if failed else "completed"
+    processed = sum(row["status"] in ("failed", "completed", "partial") for row in tasks)
+    has_issues = any(review_issues(row) for row in tasks)
+    state = "failed" if error else "stopped" if stopped else "completed_with_errors" if has_issues else "completed"
     def update(rows):
         for row in rows:
             if row["run_id"] == run_id:

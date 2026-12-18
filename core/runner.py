@@ -30,6 +30,7 @@ CONFIRMED_IDENTITIES = {"channel_listed", "channel_linked_site", "site_links_cha
 
 # Worker states shown in the dashboard
 OFFLINE, IDLE, BUSY, PAUSED, ERROR, SETUP = "offline", "idle", "busy", "paused", "error", "setup"
+_console_lock = threading.Lock()
 
 
 class BrowserUnavailable(RuntimeError):
@@ -45,71 +46,124 @@ def _target_closed(exc: Exception) -> bool:
          "browser has been closed" in message or "browser disconnected" in message))
 
 
+def _run_needs_browser(methods: list[str]) -> bool:
+    return methods != ["direct_search"] or common.search_engines() != ["exa"]
+
+
 class Runner:
-    def __init__(self) -> None:
+    def __init__(self, profile_id: str | None = None) -> None:
+        self._fixed_profile_id = profile_id
         self._commands: queue.Queue = queue.Queue()
         self._lock = threading.Lock()
         self._decision = threading.Event()
         self._decision_value = ""
         self._stop_requested = False
         self._run_active = False
+        self._run_ready = False
         self._reveal_blocked_reason = ""
         self.state = OFFLINE
         self.current: dict | None = None
         self.intervention: dict | None = None
         self.last_error = ""
-        self.session_check: dict | None = _load_session_check()
+        self.session_check: dict | None = profiles.load_session(profile_id) if profile_id else _load_session_check()
         self.logs: deque[dict] = deque(maxlen=300)
         self.run_id = ""
+        self._run_profile_id = ""
         self._run_started = 0.0
         self._run_tasks: list[str] = []
         self._processed_tasks: list[str] = []
+        self._finished_count = 0
         self._run_halted = False
+        self._source_status = {}
         self._context = None
         self._page = None
         self._pw = None
         self._thread = threading.Thread(target=self._loop, name="browser-worker", daemon=True)
         self._thread.start()
 
+    @property
+    def profile_id(self) -> str:
+        return getattr(self, "_fixed_profile_id", None) or settings.profile_id
+
     # ------------------------------------------------------------ public API (any thread)
+
+    def execution_snapshot(self) -> dict:
+        with self._lock:
+            current = self.current
+            return {"current": dict(current) if current else None,
+                    "intervention": self.intervention, "run_id": self.run_id,
+                    "progress": {"total": len(self._run_tasks), "finished": self._finished_count}}
 
     def snapshot(self) -> dict:
         with self._lock:
-            external = self._context is None and bm.profile_locked()  # opened by an earlier command
-            state = SETUP if bm.setup_browser_running() or external else self.state
+            external = self._context is None and bm.profile_locked(self.profile_id)
+            setup = self.profile_id == settings.profile_id and bm.setup_browser_running()
+            state = SETUP if setup or external else self.state
+            methods = ui_settings.enabled_methods()
+            current = self.current
             return {
                 "state": state,
-                "profile_id": settings.profile_id,
+                "profile_id": self.profile_id,
                 "browser_channel": settings.browser_channel,
                 "run_active": self._run_active,
+                "worker_idle": self.is_idle(),
                 "stop_requested": self._stop_requested,
-                "current": self.current,
+                "current": dict(current) if current else None,
                 "intervention": self.intervention,
                 "last_error": self.last_error,
                 "session_check": self.session_check,
-                "methods": ui_settings.enabled_methods(),
+                "methods": methods,
+                "browser_required": _run_needs_browser(methods),
                 "run_id": self.run_id,
+                "run_profile_id": self._run_profile_id,
+                "run_progress": {"total": len(self._run_tasks), "finished": self._finished_count},
                 "reveal_mode": settings.yt_reveal_email,
                 "captcha_provider": settings.captcha_provider,
                 "captcha_ready": (settings.captcha_provider == "glm" or
                                   settings.captcha_provider == "2captcha" and bool(settings.captcha_api_key)),
                 "reveal_limit": settings.yt_reveal_daily_limit,
-                "reveals_today": usage.count_today("youtube", "email_reveal", settings.profile_id),
+                "reveals_today": usage.count_today("youtube", "email_reveal", self.profile_id),
             }
 
     def start_run(self, limit: int | None = None, include_failed: bool = False,
-                  task_ids: list[str] | None = None) -> None:
+                  task_ids: list[str] | None = None, *, profile_id: str | None = None,
+                  expected_count: int | None = None) -> dict:
         with self._lock:
             if not self.is_idle():
                 raise RuntimeError("The browser worker is busy. Wait for the current command to finish.")
             if self._run_active:
                 raise RuntimeError("A run is already in progress.")
-            if bm.setup_browser_running() or (self._context is None and bm.profile_locked()):
+            if ((self.profile_id == settings.profile_id and bm.setup_browser_running())
+                    or (self._context is None and bm.profile_locked(self.profile_id))):
                 raise RuntimeError("Close the setup browser window before starting a run.")
+            selected = profiles.require_known(profile_id) if profile_id is not None else self.profile_id
+            if getattr(self, "_fixed_profile_id", None) and selected != self.profile_id:
+                raise ValueError("A discovery worker can only use its own browser profile.")
+            if selected != self.profile_id and bm.profile_locked(selected):
+                raise RuntimeError("Close the browser window using the selected profile and try again.")
+            if task_ids is None:
+                tm.recover_interrupted()
+                task_ids = tm.runnable_task_ids(include_failed=include_failed, limit=limit)
+            if expected_count is not None and len(task_ids) != expected_count:
+                raise RuntimeError("The available creators changed. Check the updated batch size and start again.")
+            if not task_ids:
+                raise RuntimeError("Add creators before starting discovery.")
             self._run_active = True
+            self._run_ready = False
             self.run_id = ""
+            self._run_profile_id = selected
+            self._run_tasks = task_ids
+            self._finished_count = 0
             self._stop_requested = False
-            self._commands.put(("run", {"limit": limit, "include_failed": include_failed, "task_ids": task_ids}))
+            self._commands.put(("run", {"limit": limit, "include_failed": include_failed, "task_ids": task_ids,
+                                        "profile_id": selected}))
+            return {"ok": True, "profile_id": selected, "total": len(task_ids)}
+
+    def configure(self, operation):
+        with self._lock:
+            if self._run_active or not self.is_idle():
+                raise RuntimeError("Wait for discovery or browser setup to finish before saving settings.")
+            return operation()
 
     def check_session(self) -> None:
         with self._lock:
@@ -125,9 +179,12 @@ class Runner:
         with self._lock:
             if self._run_active or not self.is_idle() or self._context is not None or bm.setup_browser_running() or bm.profile_locked():
                 raise RuntimeError("Close the setup/automation browser and wait for the worker to become idle before switching profiles.")
-            profiles.activate(profile_id)
-            self.session_check = profiles.load_session()
+            self._activate_profile(profile_id)
         self.log(f"Selected browser profile {profile_id}")
+
+    def _activate_profile(self, profile_id: str) -> None:
+        profiles.activate(profile_id)
+        self.session_check = profiles.load_session()
 
     def close_browser(self) -> None:
         with self._lock:
@@ -135,18 +192,31 @@ class Runner:
                 raise RuntimeError("Stop the run before closing the browser.")
             self._commands.put(("close", {}))
 
-    def open_setup_browser(self) -> None:
+    def open_setup_browser(self, profile_id: str | None = None) -> str:
         with self._lock:
             if self._run_active:
                 raise RuntimeError("Stop the run before opening the setup browser.")
+            if not self.is_idle():
+                raise RuntimeError("Wait for the current browser command to finish.")
+            selected = profiles.require_known(profile_id) if profile_id is not None else settings.profile_id
+            switching = selected != settings.profile_id
+            if switching and bm.setup_browser_running():
+                raise RuntimeError("Close the current setup browser before opening a different profile.")
+            if switching and bm.profile_locked(selected):
+                raise RuntimeError("Close the browser already using the selected profile and try again.")
             if self._context is not None:
                 self._commands.put(("close", {}))
                 for _ in range(50):  # wait for the automation browser to release the profile
                     if self._context is None:
                         break
                     time.sleep(0.2)
+                if self._context is not None:
+                    raise RuntimeError("The automation browser is still closing. Try again in a moment.")
+            if switching:
+                self._activate_profile(selected)
             bm.open_setup_browser()
-            self.log("Setup browser opened. Sign in and install extensions, then close that window.")
+            self.log(f"Setup browser opened for {selected}. Sign in and install extensions, then close that window.")
+            return selected
 
     def request_stop(self) -> None:
         if self._run_active:
@@ -173,12 +243,13 @@ class Runner:
 
     def log(self, message: str, level: str = "info") -> None:
         current = self.current or {}
-        saved = obs.event(message, level, run_id=self.run_id, task_id=current.get("task_id", ""),
+        saved = obs.event(message, level, profile_id=self.profile_id, run_id=self.run_id, task_id=current.get("task_id", ""),
                           creator_id=current.get("creator_id", ""), method=current.get("method", ""), step=current.get("step", ""))
         entry = {"t": datetime.now().strftime("%H:%M:%S"), "level": level, "msg": saved["message"],
                  "event_id": saved["event_id"], "run_id": self.run_id, "task_id": current.get("task_id", "")}
         self.logs.append(entry)
-        print(f"[{entry['t']}] {level.upper():5} {entry['msg']}", flush=True)
+        with _console_lock:
+            print(f"[{entry['t']}] {level.upper():5} {entry['msg']}", flush=True)
 
     # ------------------------------------------------------------ worker thread
 
@@ -201,18 +272,28 @@ class Runner:
                 self.log(f"{cmd} failed: {exc}", "error")
                 self._close(quiet=True)
             finally:
-                self._commands.task_done()
-                if cmd == "run":
-                    if self.run_id:
-                        obs.finish_run(self.run_id, self._run_started, self._processed_tasks,
-                                       stopped=self._stop_requested or self._run_halted, error=self.state == ERROR)
-                    obs.bind(run_id="", task_id="", creator_id="", method="", step="", attempt="")
-                    self._run_active = False
-                    self._stop_requested = False
-                    self.current = None
-                    self.intervention = None
-                    if self.state not in (ERROR, OFFLINE):
-                        self.state = IDLE
+                try:
+                    if cmd == "run":
+                        self._finish_run()
+                finally:
+                    self._commands.task_done()
+
+    def _finish_run(self):
+        try:
+            if self.run_id:
+                obs.finish_run(self.run_id, self._run_started, self._processed_tasks,
+                               stopped=self._stop_requested or self._run_halted, error=self.state == ERROR)
+        except OSError as exc:
+            self.state = ERROR
+            self.last_error = f"Could not save run history: {exc}"
+        finally:
+            obs.bind(run_id="", task_id="", creator_id="", method="", step="", attempt="")
+            self._run_active = False
+            self._stop_requested = False
+            self.current = None
+            self.intervention = None
+            if self.state != ERROR:
+                self.state = IDLE if self._context is not None else OFFLINE
 
     def _ensure_browser(self):
         if self._context is not None:
@@ -236,10 +317,10 @@ class Runner:
                 pass
             self._pw = None
         from playwright.sync_api import sync_playwright
-        self.log(f"Launching headed {settings.browser_channel} with profile '{settings.profile_id}'")
+        self.log(f"Launching {settings.browser_channel} with profile '{self.profile_id}'")
         with obs.span("browser", "launch"):
             self._pw = sync_playwright().start()
-            self._context = bm.launch_automation(self._pw)
+            self._context = bm.launch_automation(self._pw, self.profile_id)
         context = self._context
         context.on("close", lambda _: self._on_browser_closed(context))
         self._page = next((page for page in context.pages if not page.is_closed()
@@ -311,43 +392,54 @@ class Runner:
                  f"running: {len(loaded)}")
         self.state = IDLE
 
-    def _run(self, limit: int | None, include_failed: bool, task_ids: list[str] | None = None) -> None:
-        recovered = tm.recover_interrupted()
-        if recovered:
-            self.log(f"Re-queued {recovered} task(s) interrupted earlier")
+    def _run(self, limit: int | None, include_failed: bool, task_ids: list[str] | None = None,
+             profile_id: str | None = None) -> None:
         if not task_ids:
             task_ids = tm.runnable_task_ids(include_failed=include_failed, limit=limit)
         if not task_ids:
             self.log("Nothing to run: no queued or paused tasks.")
             return
+        if self._stop_requested:
+            return
+        if profile_id is not None and profile_id != self.profile_id:
+            self._close(quiet=True)
+            if bm.profile_locked(profile_id):
+                raise RuntimeError("The selected profile is open in another browser window.")
+            self._activate_profile(profile_id)
+        obs.bind(profile_id=self.profile_id)
         self._run_tasks = task_ids
+        self._finished_count = 0
         self._processed_tasks = []
         self._run_halted = False
         self._run_started = time.perf_counter()
         self.run_id = obs.begin_run(task_ids)
         self.log(f"Run started: {len(task_ids)} task(s)")
-        self.log("Enabled discovery order: " + " -> ".join(ui_settings.enabled_methods()) +
+        methods = ui_settings.enabled_methods()
+        self.log("Enabled discovery order: " + " -> ".join(methods) +
                  f"; configured web-search provider: {ui_settings.search_engine()}")
         self._reveal_blocked_reason = ""
-        page = self._ensure_browser()
-        done = 0
+        browser_required = _run_needs_browser(methods)
+        self.last_error = ""
+        page = self._ensure_browser() if browser_required else None
+        self._run_ready = True
         for i, task_id in enumerate(task_ids):
             if self._stop_requested:
                 break
             if i > 0 and settings.delay_between_tasks_sec > 0:
                 with obs.span("workflow", "between_creators", kind="wait"):
-                    self._sleep(settings.delay_between_tasks_sec)
+                    self._sleep(settings.delay_between_tasks_sec, page)
                 if self._stop_requested:
                     break
-            if self._context is None:
-                raise RuntimeError("The automation browser was closed during the run.")
-            page = self._ensure_browser()
+            if browser_required:
+                if self._context is None:
+                    raise RuntimeError("The automation browser was closed during the run.")
+                page = self._ensure_browser()
             self._processed_tasks.append(task_id)
             if not self._process(page, task_id):
                 self._run_halted = True
                 break
-            done += 1
-        self.log(f"Run finished: {done} task(s) processed" + (" (stopped by operator)" if self._stop_requested else ""))
+            self._finished_count += 1
+        self.log(f"Run finished: {self._finished_count} task(s) processed" + (" (stopped by operator)" if self._stop_requested else ""))
 
     def _process(self, page, task_id: str) -> bool:
         """Run one task. Returns False when the whole run must stop."""
@@ -357,47 +449,53 @@ class Runner:
             self.log(f"{task_id}: creator record missing, skipped", "warn")
             return True
         attempts = int(task["attempts"] or 0) + 1
+        enabled = ui_settings.enabled_methods()
+        self._source_status = {method: {"status": "pending" if method in enabled else "disabled", "emails": 0}
+                               for method in tm.METHODS}
         obs.bind(task_id=task_id, creator_id=creator["creator_id"], attempt=attempts, method="", step="start")
-        tm.update_task(task_id, status=tm.RUNNING, assigned_profile=settings.profile_id,
-                       current_step="start", attempts=attempts, error="")
+        tm.update_task(task_id, status=tm.RUNNING, assigned_profile=self.profile_id,
+                       current_step="start", attempts=attempts, error="", source_status=json.dumps(self._source_status))
         self.current = {"task_id": task_id, "creator_id": creator["creator_id"], "name": creator["name"],
                         "youtube_url": creator["youtube_url"], "step": "start", "started": time.time()}
         self.state = BUSY
         self.log(f"{creator['name']}: started (attempt {attempts})")
         try:
-            found, notes, errors, ran = self._run_methods(page, task_id, creator)
-            if errors and not found and not self._has_confirmed(creator["creator_id"]):
-                tm.update_task(task_id, status=tm.FAILED, current_step="done", error="; ".join(errors)[:500])
-                self.log(f"{creator['name']}: failed - {'; '.join(errors)}", "error")
-                return True
-            summary = "; ".join(errors + ([] if found else notes))
-            tm.update_task(task_id, status=tm.COMPLETED, current_step="done",
-                           error=summary[:500] if (errors or not found) else "")
-            self.log(f"{creator['name']}: completed, {found} email(s)")
+            prior_issues = [] if task.get("reviewed_at") else tm.review_issues(task)
+            found, notes, issues, _ = self._run_methods(page, task_id, creator, prior_issues=prior_issues)
+            useful = found or any(source["status"] == "completed" for source in self._source_status.values())
+            status = (tm.PARTIAL if useful else tm.FAILED) if issues else tm.COMPLETED
+            self._record_outcome(task_id, status, issues, notes=() if found else notes)
+            if issues:
+                self.log(f"{creator['name']}: manual review needed, {found} email(s) saved", "warn")
+            else:
+                self.log(f"{creator['name']}: completed, {found} email(s)")
             return True
         except yt.StopRun as exc:
-            tm.update_task(task_id, status=tm.PAUSED, error=str(exc))
+            tm.update_task(task_id, status=tm.PAUSED, error=str(exc), source_status=json.dumps(self._source_status))
             self.log(f"{creator['name']}: paused - {exc}", "warn")
             return False
         except yt.SkipTask as exc:
-            tm.update_task(task_id, status=tm.FAILED, error=str(exc))
+            self._record_outcome(task_id, tm.FAILED,
+                                 [{"method": self.current.get("method", "discovery"), "message": str(exc)}])
             self.log(f"{creator['name']}: {exc}", "warn")
             return True
         except yt.ChannelNotFound as exc:
-            tm.update_task(task_id, status=tm.FAILED, attempts=settings.max_attempts, error=str(exc))
+            self._record_outcome(task_id, tm.FAILED, [{"method": "youtube", "message": str(exc)}],
+                                 attempts=settings.max_attempts)
             self.log(f"{creator['name']}: {exc}", "error")
             return True
         except Exception as exc:
-            if _target_closed(exc) or self._context is None or page.is_closed():
+            if page is not None and (_target_closed(exc) or self._context is None or page.is_closed()):
                 message = "Browser lost during task; remaining methods were not run. Reopen the browser and retry this creator."
-                tm.update_task(task_id, status=tm.FAILED, error=message)
+                self._record_outcome(task_id, tm.FAILED, [{"method": "discovery", "message": message}])
                 self.last_error = message
                 self.state = ERROR
                 self._run_halted = True
                 self.log(f"{creator['name']}: failed - {message}", "error")
                 raise BrowserUnavailable(message) from exc
-            message = f"{type(exc).__name__}: {str(exc).splitlines()[0][:300]}"
-            tm.update_task(task_id, status=tm.FAILED, error=message)
+            message = (str(exc).splitlines() or [type(exc).__name__])[0][:300]
+            self._record_outcome(task_id, tm.FAILED,
+                                 [{"method": self.current.get("method", "discovery"), "message": message}])
             self.log(f"{creator['name']}: failed - {message}", "error")
             return True
         finally:
@@ -407,42 +505,73 @@ class Runner:
             if self.state != ERROR:
                 self.state = BUSY
 
-    def _run_methods(self, page, task_id: str, creator: dict) -> tuple[int, list[str], list[str], int]:
-        """Run the enabled methods, cheapest first. Returns (emails, notes, errors, methods run)."""
+    def _record_outcome(self, task_id: str, status: str, issues: list[dict], *, notes=(), **fields) -> None:
+        for issue in issues:
+            method = issue["method"]
+            if method in self._source_status:
+                self._source_status[method]["status"] = "failed"
+        if status == tm.FAILED:
+            for method, source in self._source_status.items():
+                if source["status"] == "pending":
+                    source["status"] = "failed"
+                    issues.append({"method": method, "message": "Discovery ended before checking this source."})
+        summary = [f"{issue['method']}: {issue['message']}" for issue in issues]
+        tm.update_task(task_id, status=status, current_step="done", error="; ".join([*summary, *notes])[:500],
+                       review_issues=json.dumps(issues), reviewed_at="", source_status=json.dumps(self._source_status), **fields)
+
+    def _run_methods(self, page, task_id: str, creator: dict, *,
+                     prior_issues=()) -> tuple[int, list[str], list[dict], int]:
+        """Run the enabled methods. Returns saved email count, notes, review issues, and method count."""
         cid = creator["creator_id"]
         methods = ui_settings.enabled_methods()
         if not methods:
             raise RuntimeError("Every discovery method is switched off (METHOD_* in .env).")
         yt_ev = common.load_evidence(cid, "youtube")
-        found, ran, notes, errors = 0, 0, [], []
+        found, ran, notes = 0, 0, []
+        retry_methods = {issue["method"] for issue in prior_issues}
+        issues = [issue for issue in prior_issues if issue["method"] not in methods and issue["method"] != "discovery"]
+        uses_browser = page is not None
         for method in methods:
-            if settings.stop_when_found and self._has_confirmed(cid):
+            if method not in retry_methods and settings.stop_when_found and self._has_confirmed(cid):
+                self._source_status[method] = {"status": "skipped", "emails": 0}
                 self.log(f"{creator['name']}: confirmed email already found, skipping {method}")
                 notes.append(f"{method}: skipped, email already found")
                 continue
-            hooks = _Hooks(self, task_id, method)
+            hooks = _Hooks(self, task_id, method, uses_browser=uses_browser)
             obs.bind(method=method, step="start")
             method_started = time.perf_counter()
             method_state = "completed"
+            observed = 0
+            problems = hooks.review_messages
             if self.current:
                 self.current.update(method=method, step="start")
             ran += 1
             try:
-                self._assert_browser(page, probe=True)
+                if uses_browser:
+                    self._assert_browser(page, probe=True)
                 if method == "youtube":
-                    usage.record("youtube", "channel_visit", task_id, settings.profile_id, searches=1)
+                    usage.record("youtube", "channel_visit", task_id, self.profile_id, searches=1)
                     yt_ev = yt.discover(page, creator, hooks)
                     yt.save_evidence(yt_ev)
                     if yt_ev["business_email_status"] == "hidden_youtube_limit":
                         self._reveal_blocked_reason = "youtube_limit"
                         self.log("YouTube reports a reveal limit; no more reveals this run", "warn")
                     n = self._save_results(creator, yt_ev)
-                    notes.append(f"youtube: business email {yt_ev['business_email_status']}")
+                    observed = len(set(yt_ev.get("description_emails", [])) | ({yt_ev["business_email"]} if yt_ev.get("business_email") else set()))
+                    business_status = yt_ev["business_email_status"]
+                    if problem := yt.business_email_review(business_status):
+                        problems.append(problem)
+                    notes.append(f"youtube: business email {business_status}")
                 elif method == "direct_search":
                     ev = direct_search.discover(page, creator, hooks, yt_ev)
                     common.save_evidence(cid, "direct_search", ev)
                     n = self._save_found(cid, ev["found"], direct_search.SOURCE)
-                    notes.append(f"direct search: {len(ev['pages'])} page(s), {n} email(s)")
+                    observed = len({item["email"] for item in ev["found"]})
+                    problems.extend(item["error"] for item in ev.get("searches", []) if item.get("error"))
+                    page_errors = sum(bool(item.get("error")) for item in ev.get("pages", []))
+                    if page_errors:
+                        problems.append(f"Website discovery could not open {page_errors} page(s).")
+                    notes.append(f"direct search: {n} email(s)")
                 else:
                     prev = common.load_evidence(cid, "linkedin")
                     if prev and prev.get("found"):
@@ -452,33 +581,44 @@ class Runner:
                         ev = linkedin.discover(page, creator, hooks, yt_ev)
                         common.save_evidence(cid, "linkedin", ev)
                     n = self._save_found(cid, ev["found"], "linkedin_extension")
+                    observed = len({item["email"] for item in ev["found"]})
                     notes.append(f"linkedin: {ev['status']}")
                 # Some extraction fallbacks catch Playwright errors internally.
                 # Check again before accepting an empty or successful result.
-                self._assert_browser(page, probe=True)
+                if uses_browser:
+                    self._assert_browser(page, probe=True)
                 found += n
+                if problems:
+                    method_state = "completed_with_errors"
+                    for problem in problems:
+                        self.log(f"{creator['name']}: {method} needs review - {problem}", "warn")
                 self.log(f"{creator['name']}: {method} found {n} email(s)")
             except (yt.StopRun, yt.ChannelNotFound, yt.AboutPanelError) as exc:
                 method_state = "cancelled" if isinstance(exc, yt.StopRun) else "failed"
                 raise
             except yt.SkipTask as exc:
-                method_state = "failed"
-                self._assert_browser(page, probe=True)
+                if uses_browser:
+                    self._assert_browser(page, probe=True)
                 method_state = "skipped"
-                errors.append(f"{method}: {exc}")
+                problems.append(str(exc))
                 self.log(f"{creator['name']}: {method} skipped - {exc}", "warn")
             except Exception as exc:
                 method_state = "failed"
-                if _target_closed(exc) or self._context is None or page.is_closed():
-                    raise BrowserUnavailable(f"Browser lost during {method}; stopping this run.") from exc
-                self._assert_browser(page, probe=True)
-                message = f"{method}: {type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
-                errors.append(message)
-                self.log(f"{creator['name']}: {message}", "error")
+                if uses_browser:
+                    if _target_closed(exc) or self._context is None or page.is_closed():
+                        raise BrowserUnavailable(f"Browser lost during {method}; stopping this run.") from exc
+                    self._assert_browser(page, probe=True)
+                message = (str(exc).splitlines() or [type(exc).__name__])[0][:300]
+                problems.append(message)
+                self.log(f"{creator['name']}: {method}: {message}", "error")
             finally:
+                state = "pending" if method_state == "cancelled" else "failed" if problems or method_state == "failed" else method_state
+                self._source_status[method] = {"status": state, "emails": observed}
+                tm.update_task(task_id, source_status=json.dumps(self._source_status))
+                issues.extend({"method": method, "message": problem} for problem in dict.fromkeys(problems))
                 hooks.finish(method_state)
                 obs.timing(method, "total", method_started, kind="method", status=method_state)
-        return found, notes, errors, ran
+        return found, notes, issues, ran
 
     def _has_confirmed(self, creator_id: str) -> bool:
         from core import csv_storage as store
@@ -507,11 +647,11 @@ class Runner:
                 count += 1
         return count
 
-    def _sleep(self, seconds: float) -> None:
+    def _sleep(self, seconds: float, page) -> None:
         end = time.time() + seconds
         while time.time() < end and not self._stop_requested:
-            if self._page is not None:
-                self._page.wait_for_timeout(250)
+            if page is not None:
+                page.wait_for_timeout(250)
             else:
                 time.sleep(0.25)
 
@@ -545,7 +685,7 @@ class Runner:
                 except Exception:
                     pass
             if deadline and time.time() > deadline:
-                self.log("No answer from the operator in time; stopping the run", "warn")
+                self.log("No answer from the operator in time", "warn")
                 break
             try:
                 self._page.wait_for_timeout(1000)
@@ -555,7 +695,7 @@ class Runner:
             self._stop_requested = True
         self.intervention = None
         self.state = BUSY
-        if decision in ("resume", "resolved"):
+        if decision != "stop":
             tm.update_task(task_id, status=tm.RUNNING, error="")
         self.log(f"Intervention ended: {decision}")
         obs.timing("workflow", kind, intervention_started, kind="operator_wait", status=decision)
@@ -565,8 +705,10 @@ class Runner:
 class _Hooks:
     """What the discovery module may ask of the runner, for one task."""
 
-    def __init__(self, runner: Runner, task_id: str, method: str = "youtube") -> None:
+    def __init__(self, runner: Runner, task_id: str, method: str, *, uses_browser: bool) -> None:
         self.r, self.task_id, self.method = runner, task_id, method
+        self.uses_browser = uses_browser
+        self.review_messages: list[str] = []
         self._step = ""
         self._step_started = 0.0
 
@@ -586,17 +728,20 @@ class _Hooks:
             self._step = ""
 
     def record_usage(self, provider: str, event: str, cost_usd="") -> None:
-        usage.record(provider, event, self.task_id, settings.profile_id, searches=1, cost_usd=cost_usd)
+        usage.record(provider, event, self.task_id, self.r.profile_id, searches=1, cost_usd=cost_usd)
 
     def linkedin_allowed(self) -> tuple[bool, str]:
         limit = settings.linkedin_daily_profile_limit
-        if limit is not None and usage.count_today("linkedin", "profile_view", settings.profile_id) >= limit:
+        if limit is not None and usage.count_today("linkedin", "profile_view", self.r.profile_id) >= limit:
             self.r.log(f"Daily LinkedIn profile limit ({limit}) reached; skipping LinkedIn", "warn")
             return False, "daily_profile_limit"
         return True, ""
 
     def log(self, message: str) -> None:
         self.r.log(message)
+
+    def review(self, message: str) -> None:
+        self.review_messages.append(message)
 
     def intervene(self, kind: str, message: str, resolved=None) -> str:
         return self.r._intervene(self.task_id, kind, message, resolved)
@@ -605,22 +750,23 @@ class _Hooks:
         if self.r._reveal_blocked_reason:
             return False, self.r._reveal_blocked_reason
         limit = settings.yt_reveal_daily_limit
-        if limit is not None and usage.count_today("youtube", "email_reveal", settings.profile_id) >= limit:
+        if limit is not None and usage.count_today("youtube", "email_reveal", self.r.profile_id) >= limit:
             self.r._reveal_blocked_reason = "daily_reveal_limit"
             self.r.log(f"Daily reveal limit ({limit}) reached for this profile; skipping reveals", "warn")
             return False, "daily_reveal_limit"
         return True, ""
 
     def note_reveal(self) -> None:
-        usage.record("youtube", "email_reveal", self.task_id, settings.profile_id, searches=1)
+        usage.record("youtube", "email_reveal", self.task_id, self.r.profile_id, searches=1)
 
     def check_stop(self) -> None:
         if self.r._stop_requested:
             raise yt.StopRun("Stopped by operator")
-        self.r._assert_browser(self.r._page)
+        if self.uses_browser:
+            self.r._assert_browser(self.r._page)
 
     def note_captcha(self, event: str, cost: str) -> None:
-        usage.record(settings.captcha_provider, event, self.task_id, settings.profile_id,
+        usage.record(settings.captcha_provider, event, self.task_id, self.r.profile_id,
                      searches=1 if event == "grid_task_created" else "", cost_usd=cost)
 
 
