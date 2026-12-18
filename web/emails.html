@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outreach | Creator desk</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/console.css"></head><body><header id="app-header"></header><main id="main" class="app-main" tabindex="-1">
-<header class="page-heading"><div><h1>Prepare outreach</h1><p>Connect Gmail, import your discovered emails, and select the recipients for your message.</p></div><a class="btn btn-quiet" href="/#records">Back to discovery</a></header>
+<header class="page-heading"><div><h1>Prepare outreach</h1><p>Connect Gmail and select the recipients for your message.</p></div><a class="btn btn-quiet" href="/#records">Back to discovery</a></header>
 <ol class="journey" aria-label="Workflow"><li><a href="/settings"><span class="step-number">1</span>Set up workspace</a></li><li><a href="/"><span class="step-number">2</span>Discover emails</a></li><li><a href="/emails" aria-current="step"><span class="step-number">3</span>Review &amp; reach out</a></li></ol>
 <section class="panel" aria-labelledby="h-gmail">
         <div class="section-title"><span class="step-number">1</span><div><h2 id="h-gmail">Connect your sending account</h2><p>Messages are sent through your Gmail account.</p></div></div>
@@ -15,10 +15,11 @@
       <p class="ledger-note">No bounce doesn't prove the mailbox exists or that the creator reads it. Bounces usually arrive within minutes, sometimes a day later.</p>
     </section><div class="recipient-grid"><section class="panel" aria-labelledby="h-list">
       <div class="panel-head">
-        <div class="section-title"><span class="step-number">2</span><div><h2 id="h-list">Review your recipients</h2><p>Select the addresses you want to email.</p></div></div>
+        <div class="section-title"><span class="step-number">2</span><div><h2 id="h-list">Review your recipients</h2><p>Discovered emails appear here automatically after address checks.</p></div></div>
         <div class="filters" id="filters" role="tablist" aria-label="Filter by delivery status"></div>
       </div>
-      <div class="actions" style="margin-bottom:14px"><button class="btn btn-quiet" type="button" id="btn-import">Import discovered emails</button></div><details id="manual-addresses" style="margin-top:18px"><summary>Add addresses manually</summary>
+      <p class="form-error" id="discovery-sync-error" role="alert" hidden></p>
+      <details id="manual-addresses" style="margin-top:18px"><summary>Add addresses manually</summary>
 
         <form class="add-form" id="add-form" novalidate>
           <label for="add-text">One or more addresses</label>
@@ -47,12 +48,12 @@
           </tr></thead>
           <tbody></tbody>
         </table>
-        <p class="empty" id="emails-empty">No recipients yet. Import discovered emails or add addresses manually above.</p>
+        <p class="empty" id="emails-empty">No recipients yet. Run Discovery or add an address manually.</p>
       </div>
     </section><section class="panel compose-panel" aria-labelledby="h-compose">
         <div class="section-title"><span class="step-number">3</span><div><h2 id="h-compose">Write your message</h2><p>Review recipients and the message before sending.</p></div></div>
         <form class="add-form" id="compose" novalidate>
-          <p class="help">Edit your message below. A final confirmation shows the recipients before sending.</p>
+          <p class="help">Save the message for automatic outreach, or select recipients to send it now.</p>
           <label for="sender">Your name (signs the email)</label>
           <input id="sender" autocomplete="name" placeholder="Saeed Ahmad">
           <label for="subject">Subject</label>
@@ -64,6 +65,7 @@
           <p class="form-error" id="compose-error" role="alert" hidden></p>
           <div class="actions">
             <button class="btn btn-go" type="submit" id="btn-send">Send</button>
+            <button class="btn btn-quiet" type="button" id="btn-save-template">Save message</button>
             <button class="btn btn-quiet" type="button" id="btn-reset">Use the original text</button>
             <button class="btn btn-quiet" type="button" id="btn-stop-send" hidden>Stop sending</button>
           </div>

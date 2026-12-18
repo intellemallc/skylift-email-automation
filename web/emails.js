@@ -33,6 +33,8 @@ let filter = FILTERS.includes(requestedFilter) ? requestedFilter : "all";
 const selected = new Set();
 let lastBounceCheck = 0;
 let justAdded = new Set();
+let discoverySync;
+let refreshVersion = 0;
 
 // ------------------------------------------------------------------ helpers
 
@@ -78,7 +80,7 @@ function ago(iso) {
 // ------------------------------------------------------------------ render
 
 function renderLedger() {
-  const sent = rows.filter((r) => r.sent_at);
+  const sent = rows.filter((r) => r.sent_at || r.gmail_message_id);
   const count = (k) => rows.filter((r) => r.delivery_status === k).length;
   const cells = [
     ["Addresses", rows.length, ""],
@@ -136,7 +138,7 @@ function renderTable() {
   $("#emails-empty").hidden = shown.length > 0;
   $("#emails-empty").textContent = rows.length
     ? "No addresses with this status."
-    : "No recipients yet. Import discovered emails or add addresses manually above.";
+    : "No recipients yet. Run Discovery or add an address manually.";
   $("#select-all").checked = shown.length > 0 && shown.every((r) => selected.has(r.email));
   renderBulk();
 }
@@ -197,11 +199,24 @@ function renderGmail() {
 // ------------------------------------------------------------------ data
 
 async function refresh() {
-  [rows, gmail] = await Promise.all([api("/api/emails"), api("/api/gmail/status")]);
+  const version = ++refreshVersion;
+  const data = await Promise.all([api("/api/emails"), api("/api/gmail/status")]);
+  if (version !== refreshVersion) return;
+  [rows, gmail] = data;
   renderLedger();
   renderFilters();
   renderTable();
   renderGmail();
+}
+
+function syncDiscovery() {
+  if (discoverySync) return;
+  discoverySync = Desk.syncDiscoveredEmails().then(async ({added}) => {
+    showError("#discovery-sync-error", "");
+    if (added) await refresh();
+  }).catch(error => {
+    showError("#discovery-sync-error", `Could not sync discovered emails. ${error.message}`);
+  }).finally(() => { discoverySync = null; });
 }
 
 async function checkBounces(manual) {
@@ -221,12 +236,13 @@ async function checkBounces(manual) {
 }
 
 async function tick() {
+  syncDiscovery();
   try {
     await refresh();
     const sending = !!(gmail && gmail.outbox.running);
     if (sending || wasSending) lastSendActivity = Date.now();
     wasSending = sending;
-    const anySent = rows.some((r) => r.sent_at);
+    const anySent = rows.some((r) => r.sent_at || r.gmail_message_id);
     const every = Date.now() - lastSendActivity < FAST_WINDOW_MS ? BOUNCE_FAST_MS : BOUNCE_EVERY_MS;
     if (anySent && !sending && Date.now() - lastBounceCheck > every) await checkBounces(false);
   } catch (err) {
@@ -272,14 +288,6 @@ $("#add-form").addEventListener("submit", async (e) => {
   }
 });
 
-$("#btn-import").addEventListener("click", async () => {
-  try {
-    const r = await post("/api/emails/import-results");
-    toast(r.added ? `Added ${r.added} address${r.added === 1 ? "" : "es"} from Discovery.` : "No new addresses in Discovery results.");
-    await refresh();
-  } catch (err) { toast(err.message, true); }
-});
-
 $("#btn-connect").addEventListener("click", async () => {
   try {
     await post(gmail.connected ? "/api/gmail/disconnect" : "/api/gmail/connect");
@@ -319,7 +327,7 @@ $("#compose").addEventListener("submit", async (e) => {
   const allow_resend = $("#resend").checked;
   const emails = sendTargets();
   if (!emails.length) return showError("#compose-error", "Select recipients before sending.");
-  await saveTemplate();
+  await saveTemplate().catch(() => {});
   try {
     const plan = await post("/api/gmail/plan", { emails, allow_resend });
     const n = plan.send.length;
@@ -362,26 +370,32 @@ async function loadTemplate() {
 
 async function saveTemplate() {
   clearTimeout(saveTimer);
-  try {
-    await post("/api/template", {
-      subject: $("#subject").value, body: $("#body").value, sender_name: $("#sender").value,
-    });
-  } catch (err) { /* not fatal: the send request carries the text anyway */ }
+  await post("/api/template", {
+    subject: $("#subject").value, body: $("#body").value, sender_name: $("#sender").value,
+  });
 }
 
 for (const id of ["#subject", "#body", "#sender"]) {
   $(id).addEventListener("input", () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveTemplate, 800);
+    saveTimer = setTimeout(() => saveTemplate().catch(() => {}), 800);
   });
 }
+$("#btn-save-template").addEventListener("click", async () => {
+  if (!$("#subject").value.trim() || !$("#body").value.trim()) {
+    return showError("#compose-error", "Write a subject and a message first.");
+  }
+  showError("#compose-error", "");
+  try { await saveTemplate(); toast("Outreach message saved."); }
+  catch (error) { showError("#compose-error", error.message); }
+});
 $("#resend").addEventListener("change", renderBulk);
 $("#btn-reset").addEventListener("click", async () => {
   if (!template) return;
   $("#subject").value = template.default_subject;
   $("#body").value = template.default_body;
-  await saveTemplate();
-  toast("Original email text restored.");
+  try { await saveTemplate(); toast("Original email text restored."); }
+  catch (error) { showError("#compose-error", error.message); }
 });
 
 $("#btn-stop-send").addEventListener("click", async () => {

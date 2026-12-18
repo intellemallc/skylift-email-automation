@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import re
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -298,6 +299,41 @@ def assign_profile(task_ids: set[str], profile_id: str) -> None:
                 task["preferred_profile"] = profile_id
         return rows
     store.update_rows("tasks", update)
+
+
+def delete_creators(task_ids: set[str]) -> int:
+    """Remove the selected creators and their Discovery data."""
+    from discovery.common import evidence_path
+
+    with store.locked(), ExitStack() as rollback:
+        tasks = store.read_rows("tasks")
+        selected = [task for task in tasks if task["task_id"] in task_ids]
+        if not selected or len(selected) != len(task_ids):
+            raise ValueError("The creator selection changed. Refresh the list and select the creators again.")
+        if any(task["status"] == RUNNING for task in selected):
+            raise RuntimeError("Wait for the selected creators to finish discovery before deleting them.")
+        creator_ids = {task["creator_id"] for task in selected}
+
+        raw_dir = settings.raw_dir.resolve()
+        legacy_names = {evidence_path(cid, method).name for cid in creator_ids
+                        if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", cid) for method in METHODS}
+        for path in raw_dir.iterdir() if raw_dir.is_dir() else ():
+            if path.name not in legacy_names:
+                continue
+            if path.is_symlink() or path.resolve().parent != raw_dir:
+                raise ValueError("A legacy evidence file is outside the expected folder.")
+            previous = path.read_bytes()
+            path.unlink()
+            rollback.callback(path.write_bytes, previous)
+
+        for table in ("results", "evidence", "tasks", "input"):
+            rows = tasks if table == "tasks" else store.read_rows(table)
+            remaining = [row for row in rows if row["creator_id"] not in creator_ids]
+            if len(remaining) != len(rows):
+                store.write_rows(table, remaining)
+                rollback.callback(store.write_rows, table, rows)
+        rollback.pop_all()
+        return len(selected)
 
 
 def resolve_source(task_id: str, method: str, *, email="", verification=None, url="") -> None:

@@ -57,7 +57,9 @@ function renderRuntimeSettings(config, pending = {}) {
     const group = Desk.node("details", undefined, "runtime-group");
     const credentials = fields.every(field => field.kind === "secret");
     if (credentials) group.id = "credentials";
-    group.open = open.has(name) || (credentials && location.hash === "#credentials");
+    if (name === "Email guessing") group.id = "email-guessing";
+    if (name === "Gmail outreach") group.id = "gmail-outreach";
+    group.open = open.has(name) || (group.id && location.hash === `#${group.id}`);
     const grid = Desk.node("div", undefined, "runtime-fields");
     for (const field of fields) {
       field.input = runtimeControl(field);
@@ -110,10 +112,14 @@ function renderRuntimeSettings(config, pending = {}) {
 }
 
 runtimeForm.addEventListener("input", updateRuntimeButtons);
-window.addEventListener("hashchange", () => {
-  const credentials = document.getElementById("credentials");
-  if (credentials && location.hash === "#credentials") credentials.open = true;
-});
+function openRuntimeSection() {
+  const section = document.getElementById(location.hash.slice(1));
+  if (section?.classList.contains("runtime-group")) {
+    section.open = true;
+    section.scrollIntoView();
+  }
+}
+window.addEventListener("hashchange", openRuntimeSection);
 async function saveRuntimeSettings(credentialsOnly = false) {
   const statusId = credentialsOnly ? "credentials-status" : "runtime-status";
   const values = runtimeChanges(credentialsOnly);
@@ -149,5 +155,6 @@ window.addEventListener("beforeunload", event => {
 });
 Desk.api("/api/runtime-settings").then(data => {
   renderRuntimeSettings(data);
+  openRuntimeSection();
   Desk.status("runtime-status", data.restart_required ? "Restart Creator Desk to apply saved startup changes." : "");
 }).catch(error => Desk.status("runtime-status", error.message, true));

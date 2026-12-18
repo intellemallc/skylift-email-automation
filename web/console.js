@@ -11,6 +11,9 @@ const Desk = {
     if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
     return data;
   },
+  syncDiscoveredEmails() {
+    return this.api("/api/emails/import-results", {});
+  },
   node(tag, text, className) {
     const element = document.createElement(tag);
     if (text !== undefined) element.textContent = text;
@@ -127,7 +130,8 @@ function mountMonitor() {
     if (discovery.active) {
       const busy = discovery.profiles.filter(profile => profile.progress);
       const names = busy.map(profile => profile.current ? `${profile.name} · ${profile.current.name || "Creator"}` : profile.name);
-      const label = busy.length ? `${busy.length} running · ${names.slice(0, 2).join(" / ")}` : "Discovery starting";
+      const label = discovery.finishing ? "Preparing outreach"
+        : busy.length ? `${busy.length} running · ${names.slice(0, 2).join(" / ")}` : "Discovery starting";
       const activity = item(label, "/#activity", "live");
       if (names.length > 2) activity.title = names.join(" / ");
       items.push(activity);

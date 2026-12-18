@@ -34,7 +34,8 @@ SCHEMAS: dict[str, list[str]] = {
     # Emails page: addresses the operator manages, their checks and Gmail delivery tracking.
     "emails": ["email", "creator_id", "name", "added_at", "format_ok", "domain_status", "flags",
                "verification_status", "subject", "gmail_message_id", "gmail_thread_id",
-               "sent_at", "delivery_status", "bounce_code", "bounce_reason", "checked_at"],
+               "sent_at", "delivery_status", "bounce_code", "bounce_reason", "checked_at", "removed_at",
+               "automatic_outreach_status", "automatic_outreach_reason"],
     "results": ["creator_id", "email", "source", "source_url", "inferred", "identity_status",
                 "verification_status", "delivery_status", "gmail_message_id", "checked_at",
                 "notes"],
@@ -105,11 +106,11 @@ def update_rows(name: str, fn: Callable[[list[dict[str, str]]], list[dict[str, s
         return rows
 
 
-def to_csv_text(name: str) -> str:
+def to_csv_text(name: str, rows: Iterable[dict] | None = None) -> str:
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=SCHEMAS[name], extrasaction="ignore")
     w.writeheader()
-    for row in read_rows(name):
+    for row in read_rows(name) if rows is None else rows:
         w.writerow(row)
     return buf.getvalue()
 

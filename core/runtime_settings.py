@@ -36,10 +36,19 @@ GROUPS = (
         Field("CAPTCHA_TIMEOUT_SEC", "Verification timeout (seconds)", "integer", minimum=1),
         Field("CAPTCHA_MAX_ROUNDS", "Maximum verification rounds", "integer", minimum=1),
     )),
+    ("Email guessing", (
+        Field("EMAIL_GUESSING_ENABLED", "Suggest emails automatically", "boolean",
+              help="Sends creator details and discovered emails to Groq after all enabled sources finish. "
+                   "Suggestions require confirmation before outreach."),
+        Field("EMAIL_GUESS_COUNT", "Maximum guesses per creator", "integer", minimum=1, maximum=10,
+              help="Groq may return fewer suggestions when there is limited evidence."),
+        Field("GROQ_API_KEY", "Groq API key", "secret"),
+    )),
     ("Discovery limits and pacing", (
         Field("DISCOVERY_CONCURRENCY", "Maximum simultaneous profiles", "integer", minimum=1,
               help="Starts at one. Available CPU and memory can lower the number used."),
-        Field("STOP_WHEN_FOUND", "Stop looking once an email is confirmed", "boolean"),
+        Field("STOP_WHEN_FOUND", "Stop looking once an email is confirmed", "boolean",
+              help="Email guessing runs all enabled sources to collect evidence first."),
         Field("MAX_ATTEMPTS", "Automatic retry limit per creator", "integer", minimum=1),
         Field("DELAY_BETWEEN_TASKS_SEC", "Delay between creators (seconds)", "number"),
         Field("PAGE_TIMEOUT_MS", "Browser page timeout (milliseconds)", "integer", minimum=1),
@@ -65,6 +74,8 @@ GROUPS = (
         Field("LINKEDIN_STEP_DELAY_MAX", "Maximum LinkedIn step delay (seconds)", "number"),
     )),
     ("Gmail outreach", (
+        Field("AUTO_OUTREACH_ENABLED", "Send automatically after discovery", "boolean",
+              help="Uses the saved Outreach message for eligible discovered addresses and new guesses from the finished run."),
         Field("GMAIL_DAILY_SEND_LIMIT", "Daily send limit", "integer", minimum=1),
         Field("GMAIL_SEND_DELAY_SEC", "Delay between messages (seconds)", "number"),
         Field("OUTREACH_SENDER_NAME", "Sender name in templates"),
@@ -195,6 +206,10 @@ def update(values: dict) -> None:
         changes[key], value = _parse(field, raw)
         if not field.restart:
             active[key.lower()] = value
+    if (active.keys() & {"email_guessing_enabled", "groq_api_key"}
+            and active.get("email_guessing_enabled", settings.email_guessing_enabled)
+            and not active.get("groq_api_key", settings.groq_api_key)):
+        raise ValueError("Enter a Groq API key to enable automatic email guessing.")
     for provider in ("yt", "linkedin"):
         low, high = (f"{provider}_step_delay_{bound}" for bound in ("min", "max"))
         if (low in active or high in active) and active.get(low, getattr(settings, low)) > active.get(high, getattr(settings, high)):
