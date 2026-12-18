@@ -1,0 +1,1718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch a run: how the system works</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='7' width='26' height='18' rx='2' fill='%231C2554'/><path d='M4 9l12 9 12-9' fill='none' stroke='%23F2B33D' stroke-width='2.4'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700;800&family=Young+Serif&display=swap" rel="stylesheet">
+<style>
+:root{
+  --desk:#DFE6EF; --desk-2:#D2DBE7; --paper:#FBFAF6; --paper-2:#F3F1EA;
+  --ink:#1C2554; --ink-2:#4A5378; --ink-3:#7C84A3; --line:rgba(28,37,84,.16);
+  --red:#D23A2E; --blue:#2747B0; --ok:#1F7A52; --bad:#BF3328; --hold:#F2B33D;
+  --serif:"Young Serif",Georgia,"Times New Roman",serif;
+  --sans:"Schibsted Grotesk","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--desk);color:var(--ink);font:16px/1.5 var(--sans);
+  background-image:radial-gradient(rgba(28,37,84,.05) 1px,transparent 1.2px);background-size:5px 5px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:6px;z-index:50;
+  --airmail:repeating-linear-gradient(-45deg,var(--red) 0 14px,var(--paper) 14px 22px,var(--blue) 22px 36px,var(--paper) 36px 44px);
+  background:var(--airmail)}
+button{font:inherit;color:inherit}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+/* ---------- page chrome ---------- */
+.top{display:flex;align-items:center;gap:22px;padding:18px clamp(16px,3vw,40px) 0;max-width:1520px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--serif);font-size:20px}
+.brand svg{flex:none}
+.nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+.nav a{padding:6px 12px;border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;color:var(--ink-2)}
+.nav a:hover{background:rgba(28,37,84,.07);color:var(--ink)}
+.nav a[aria-current]{background:var(--ink);color:var(--paper)}
+
+.wrap{max-width:1520px;margin:0 auto;padding:18px clamp(16px,3vw,40px) 48px}
+.intro{display:flex;align-items:flex-end;gap:32px;flex-wrap:wrap;margin:6px 0 18px}
+.intro h1{font:400 clamp(30px,3.6vw,50px)/1.05 var(--serif);margin:0;letter-spacing:-.01em;max-width:15ch}
+.intro p{margin:0;max-width:56ch;color:var(--ink-2);font-size:17px}
+
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:24px;align-items:start}
+@media (max-width:1100px){.layout{grid-template-columns:1fr}}
+
+/* ---------- the screen ---------- */
+.screen{background:var(--ink);border-radius:18px;padding:10px 10px 0;box-shadow:0 30px 60px -30px rgba(28,37,84,.55)}
+.screen-chin{height:18px;display:flex;align-items:center;justify-content:center}
+.screen-chin i{width:46px;height:4px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--red) 0 8px,var(--paper) 8px 11px,var(--blue) 11px 19px,var(--paper) 19px 22px);opacity:.85}
+.stage-wrap{position:relative;aspect-ratio:1280/760;border-radius:9px;overflow:hidden;background:var(--desk)}
+.stage{position:absolute;left:0;top:0;width:1280px;height:760px;transform-origin:0 0;overflow:hidden;
+  background:#D7DFEA;background-image:radial-gradient(rgba(28,37,84,.06) 1px,transparent 1.3px),linear-gradient(160deg,#E3E9F1,#CFD8E5);background-size:6px 6px,100% 100%}
+.stage.paused *,.stage.paused *::before,.stage.paused *::after{animation-play-state:paused!important}
+.stage.ff *,.stage.ff *::before,.stage.ff *::after{transition:none!important;animation:none!important}
+
+/* desktop wallpaper mark */
+.wall{position:absolute;right:40px;bottom:26px;font:400 64px/1 var(--serif);color:rgba(28,37,84,.07);letter-spacing:-.02em;text-align:right}
+
+/* ---------- on-disk panel ---------- */
+.disk{position:absolute;left:18px;top:18px;width:252px;bottom:18px;background:var(--paper);border-radius:10px;
+  border:1px solid rgba(28,37,84,.18);padding:14px 14px 10px;box-shadow:0 14px 30px -20px rgba(28,37,84,.5)}
+.disk-h{font:400 19px/1.2 var(--serif);margin-bottom:2px}
+.disk-sub{font-size:12.5px;color:var(--ink-3);margin-bottom:10px}
+.tree{list-style:none;margin:0;padding:0;font:13px/1.35 var(--mono)}
+.tree li{display:flex;align-items:center;gap:6px;border-radius:5px;padding:2px 6px;white-space:nowrap}
+.tree .d{color:var(--ink);font-weight:500;margin-top:6px}
+.tree .l1{padding-left:18px}.tree .l2{padding-left:32px}.tree .l3{padding-left:46px}
+.tree .f{color:var(--ink-2);max-height:0;opacity:0;overflow:hidden;padding-top:0;padding-bottom:0;
+  transition:max-height .4s ease,opacity .4s ease,padding .4s ease}
+.tree .f.in{max-height:26px;opacity:1;padding-top:2px;padding-bottom:2px}
+.tree .ico{width:12px;height:14px;flex:none;border:1.5px solid currentColor;border-radius:2px;opacity:.7}
+.tree .ico.dir{height:11px;border-radius:2px 2px 3px 3px;background:linear-gradient(currentColor,currentColor) 0 0/6px 2px no-repeat}
+.tree .tag{font:600 10.5px/1 var(--sans);padding:3px 6px;border-radius:999px;background:var(--ok);color:#fff;margin-left:auto;display:none}
+.tree .tag.on{display:inline-block}
+.tree .tag.lock{background:var(--hold);color:var(--ink)}
+.tree .note{font:12px/1 var(--sans);color:var(--ink-3);margin-left:auto}
+.tree li.ping{animation:ping 1.1s ease}
+@keyframes ping{0%{background:rgba(242,179,61,.0)}20%{background:rgba(242,179,61,.55)}100%{background:rgba(242,179,61,0)}}
+.disk-foot{position:absolute;left:14px;right:14px;bottom:12px;font-size:12px;color:var(--ink-3);line-height:1.4}
+
+/* ---------- windows ---------- */
+.win{position:absolute;background:var(--paper);border-radius:10px;border:1px solid rgba(28,37,84,.2);overflow:hidden;
+  box-shadow:0 22px 44px -22px rgba(28,37,84,.6);opacity:0;transform:translateY(16px) scale(.965);
+  transition:opacity .35s ease,transform .45s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.win.open{opacity:1;transform:none}
+.tb{height:30px;display:flex;align-items:center;gap:8px;padding:0 0 0 12px;font-size:12.5px;font-weight:600;color:var(--ink-2);background:var(--paper-2);border-bottom:1px solid var(--line)}
+.tb .ctl{margin-left:auto;display:flex;height:100%}
+.tb .ctl i{width:38px;display:grid;place-items:center;font-style:normal;font-weight:400;font-size:13px;color:var(--ink-2)}
+.tb .ctl i.x.hot{background:var(--bad);color:#fff}
+
+/* terminal */
+#w-term{left:296px;top:498px;width:560px;height:244px;background:#151B3E;border-color:#151B3E}
+#w-term .tb{background:#232B57;color:#C9CFE6;border-color:#232B57}
+#w-term .tb .ctl i{color:#C9CFE6}
+.term{position:absolute;inset:30px 0 0;padding:10px 14px;font:12.5px/1.55 var(--mono);color:#DDE3F5;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.term div{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.term .ps{color:#F2B33D}
+.term .dim{color:#8D96BD}
+.term .warn{color:#F2B33D}
+.term .err{color:#FF8F84}
+.caret::after{content:"";display:inline-block;width:7px;height:1.05em;background:currentColor;vertical-align:-2px;margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* dashboard window */
+#w-dash{left:292px;top:18px;width:968px;height:606px}
+.dtop{height:46px;background:var(--ink);color:var(--paper);display:flex;align-items:center;gap:16px;padding:0 16px}
+.dtop .bn{font:400 16px/1 var(--serif);display:flex;align-items:center;gap:8px}
+.dtabs{display:flex;gap:2px;margin-left:12px}
+.dtabs span{padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;color:#BFC6E2}
+.dtabs span.on{background:var(--paper);color:var(--ink)}
+.dtop .gm{margin-left:auto;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid rgba(251,250,246,.3);color:#BFC6E2}
+.dtop .gm.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.view{position:absolute;inset:76px 0 0;padding:16px 18px;overflow:hidden}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;font-weight:700;font-size:13px;border:1.5px solid var(--ink);background:var(--paper);color:var(--ink);white-space:nowrap}
+.btn.pri{background:var(--ink);color:var(--paper)}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.btn.sm{padding:5px 10px;font-size:12px}
+.btn.hot{box-shadow:0 0 0 4px rgba(39,71,176,.22)}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h4{margin:0 0 10px;font:400 18px/1.2 var(--serif)}
+.card p.hint{margin:0 0 10px;font-size:12.5px;color:var(--ink-3)}
+
+/* settings view */
+.sgrid{display:grid;grid-template-columns:1.1fr 1fr;gap:14px}
+.plist{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.plist li{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-weight:600;font-size:14px;
+  max-height:0;opacity:0;overflow:hidden;padding-top:0;padding-bottom:0;border-width:0;transition:all .4s ease}
+.plist li.in{max-height:44px;opacity:1;padding-top:8px;padding-bottom:8px;border-width:1px}
+.plist li small{font-weight:500;color:var(--ink-3);font-size:12px}
+.plist li .radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink-3);flex:none}
+.plist li.act{background:#EEF2FB;border-color:var(--blue)}
+.plist li.act .radio{border-color:var(--blue);background:radial-gradient(var(--blue) 0 4px,transparent 4.5px)}
+.plist li .chip{margin-left:auto;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:#E6EAF2;color:var(--ink-2)}
+.plist li .chip.ok{background:#DDEFE5;color:var(--ok)}
+.prow{display:flex;gap:8px}
+.inp{flex:1;min-height:36px;border:1.5px solid rgba(28,37,84,.3);border-radius:8px;padding:7px 10px;font:14px/1.4 var(--mono);color:var(--ink);background:#fff}
+.inp:empty::before{content:attr(data-ph);color:var(--ink-3);font-family:var(--sans)}
+.inp.focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(39,71,176,.18)}
+.brow{display:flex;gap:8px;flex-wrap:wrap}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:14px}
+.facts dt{color:var(--ink-2)}
+.facts dd{margin:0;font-weight:700;display:flex;align-items:center;gap:6px}
+.facts dd.ok{color:var(--ok)} .facts dd.ok::before{content:"✓"}
+.mute{color:var(--ink-3);font-weight:500}
+
+/* runs view */
+.lane{position:relative;display:flex;align-items:center;gap:16px;padding:12px 14px;border-radius:12px;border:6px solid transparent;
+  --c1:var(--red);--c2:var(--blue);--cgap:var(--paper);
+  --airmail:repeating-linear-gradient(-45deg,var(--c1) 0 12px,var(--cgap) 12px 18px,var(--c2) 18px 30px,var(--cgap) 30px 36px);
+  background:linear-gradient(#fff,#fff) padding-box,var(--airmail) border-box;background-size:auto,50.9px 50.9px}
+.lane[data-state=offline]{--c1:#A6ADC4;--c2:#C9CEDD}
+.lane[data-state=busy]{animation:march 1.2s linear infinite}
+.lane[data-state=paused]{--c1:var(--hold);--c2:var(--ink);--cgap:var(--hold);background:linear-gradient(#FFF7E6,#FFF7E6) padding-box,var(--airmail) border-box;background-size:auto,50.9px 50.9px}
+@keyframes march{to{background-position:0 0,50.9px 0}}
+.lstate{font:400 20px/1 var(--serif);min-width:150px;display:flex;align-items:center;gap:8px}
+.lstate::before{content:"";width:12px;height:12px;border-radius:50%;background:#A6ADC4}
+.lane[data-state=idle] .lstate::before{background:var(--ok)}
+.lane[data-state=busy] .lstate::before{background:var(--blue);box-shadow:0 0 0 4px rgba(39,71,176,.2)}
+.lane[data-state=setup] .lstate::before{background:var(--hold)}
+.lane[data-state=paused] .lstate::before{background:var(--red)}
+.lcur{display:flex;flex-direction:column;min-width:0;flex:1}
+.lcur b{font-size:15px}
+.lcur span{font:12.5px/1.4 var(--mono);color:var(--ink-2)}
+.ltimer{font:600 12px/1 var(--sans);color:var(--ink-2);padding:6px 10px;border-radius:999px;background:#EEF1F7}
+.needs{margin-top:10px;display:flex;align-items:center;gap:14px;padding:10px 14px;border-radius:10px;background:var(--ink);color:var(--paper)}
+.needs b{font:400 17px/1 var(--serif);color:var(--hold)}
+.needs span{flex:1;font-size:13.5px}
+.needs .btn{flex:none;border-color:var(--paper);background:transparent;color:var(--paper)}
+.needs .btn.pri{background:var(--paper);color:var(--ink)}
+.rgrid{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:14px}
+.drop{border:2px dashed rgba(28,37,84,.35);border-radius:10px;padding:12px;text-align:center;font-size:13px;color:var(--ink-2);background:rgba(255,255,255,.5);transition:background .3s,border-color .3s}
+.drop.over{background:#EEF2FB;border-color:var(--blue);color:var(--blue)}
+.queue{width:100%;border-collapse:collapse;margin-top:10px;font-size:13.5px}
+.queue td{padding:8px 6px;border-bottom:1px solid var(--line)}
+.queue tr{opacity:0;transition:opacity .4s}
+.queue tr.in{opacity:1}
+.queue td small{display:block;font:11.5px/1.3 var(--mono);color:var(--ink-3)}
+.st{display:inline-block;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:#E6EAF2;color:var(--ink-2);white-space:nowrap}
+.st.run{background:var(--blue);color:#fff}
+.st.done{background:#DDEFE5;color:var(--ok)}
+.st.pause{background:var(--hold);color:var(--ink)}
+.st.fail{background:#F6DCD9;color:var(--bad)}
+.tally{display:flex;gap:8px;flex-wrap:wrap}
+.tally span{font-size:12px;color:var(--ink-2);padding:6px 10px;border-radius:8px;background:#fff;border:1px solid var(--line)}
+.tally b{font:700 16px/1 var(--sans);color:var(--ink);font-variant-numeric:lining-nums tabular-nums}
+.tally .big{background:var(--ink);color:#C9CFE6;border-color:var(--ink)}
+.tally .big b{color:var(--hold)}
+.ctool{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
+.ctool .btn{margin-left:auto}
+.ctool .btn[aria-disabled=true]{opacity:.45}
+.rgrid > div{min-width:0}
+.queue td.pf{font:12px var(--mono);color:var(--ink-2);white-space:nowrap}
+.src{display:inline-flex;gap:3px}
+.src i{font-style:normal;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:999px;background:#EEF1F7;color:var(--ink-3)}
+.src i.run{background:var(--blue);color:#fff}
+.src i.done{background:#DDEFE5;color:var(--ok)}
+.src i.skip{text-decoration:line-through;opacity:.7}
+.src i.fail{background:#F6DCD9;color:var(--bad)}
+.profs-h{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--ink-3);margin-bottom:6px}
+.profs-h b{font:400 16px/1 var(--serif);color:var(--ink)}
+.profs{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px;font-size:12.5px}
+.profs li{display:none;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.profs li.in{display:flex}
+.profs li b{font-weight:600}
+.profs li small{color:var(--ink-3)}
+.profs li .st{margin-left:auto}
+.ltag{font:600 12px/1 var(--mono);color:var(--ink-2);padding:6px 10px;border-radius:999px;background:#EEF1F7}
+.mlist{list-style:none;margin:0 0 10px;padding:0;display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px;font-weight:600}
+.mlist li{display:flex;align-items:center;gap:6px;border-radius:6px;padding:2px 4px}
+.mlist li.hl{background:#FCEFD2}
+.log{list-style:none;margin:10px 0 0;padding:6px 12px;height:200px;overflow:hidden;border-radius:10px;background:#fff;border:1px solid var(--line);
+  background-image:linear-gradient(transparent 23px,rgba(39,71,176,.12) 23px);background-size:100% 24px;display:flex;flex-direction:column;justify-content:flex-end;
+  font:12.5px/24px var(--sans)}
+.log li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log li time{font:11.5px var(--mono);color:var(--ink-3);margin-right:8px}
+.log li.warn{color:#8A5A00}.log li.error{color:var(--bad)}
+.log li.ok{color:var(--ok);font-weight:600}
+
+/* emails view */
+.egrid{display:grid;grid-template-columns:1.75fr 1fr;gap:14px}
+.etable{width:100%;border-collapse:collapse;font-size:13px}
+.etable th{text-align:left;font-weight:600;color:var(--ink-3);font-size:12px;padding:0 6px 6px;border-bottom:1.5px solid var(--ink)}
+.etable td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.etable tr.row{opacity:0;transition:opacity .4s}
+.etable tr.row.in{opacity:1}
+.etable td.addr{font:12.5px var(--mono)}
+.chk{display:inline-flex;gap:4px;flex-wrap:nowrap}
+.chk i{white-space:nowrap;font-style:normal;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#EEF1F7;color:var(--ink-3)}
+.chk i.ok{background:#DDEFE5;color:var(--ok)}
+.chk i.flag{background:#FCEFD2;color:#8A5A00}
+.box{width:18px;height:18px;border-radius:4px;border:2px solid var(--ink-3);display:inline-grid;place-items:center;font-size:12px;font-weight:800;color:#fff}
+.box.on{background:var(--ink);border-color:var(--ink)}
+.box.on::after{content:"✓"}
+.compose .inp{display:block;font-family:var(--sans);margin-bottom:8px;min-height:auto}
+.letter{font:14px/22px var(--serif);background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;height:150px;overflow:hidden;
+  background-image:linear-gradient(transparent 21px,rgba(39,71,176,.14) 21px);background-size:100% 22px;background-position:0 8px}
+.letter em{font-style:normal;background:#FCEFD2;border-radius:3px;padding:0 2px}
+.compose .inp em{font-style:normal;background:#FCEFD2;border-radius:3px;padding:0 2px}
+.meter{margin-top:10px;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2)}
+.meter .bar{flex:1;height:8px;border-radius:4px;background:#E6EAF2;overflow:hidden}
+.meter .bar i{display:block;height:100%;width:0;background:var(--ink);transition:width .5s}
+.dlv{font-size:11.5px;font-weight:700;line-height:1.25}
+.dlv.sent{color:var(--ok)} .dlv.bounce{color:var(--bad)} .dlv.wait{color:var(--blue)}
+
+.confirm{position:absolute;inset:0;background:rgba(28,37,84,.35);display:grid;place-items:center;opacity:0;transition:opacity .25s;pointer-events:none}
+.confirm.in{opacity:1}
+.confirm .cbox{width:380px;background:var(--paper);border-radius:12px;padding:18px 20px;border:6px solid transparent;
+  background:linear-gradient(var(--paper),var(--paper)) padding-box,repeating-linear-gradient(-45deg,var(--red) 0 12px,var(--paper) 12px 18px,var(--blue) 18px 30px,var(--paper) 30px 36px) border-box}
+.confirm h5{margin:0 0 6px;font:400 20px/1.2 var(--serif)}
+.confirm p{margin:0 0 14px;font-size:13.5px;color:var(--ink-2)}
+
+/* ---------- Chrome window ---------- */
+#w-chrome{left:304px;top:30px;width:946px;height:624px;background:#fff}
+.cr-top{height:38px;display:flex;align-items:flex-end;gap:2px;padding:0 0 0 10px;background:#C9D5EC;transition:background .3s}
+#w-chrome[data-profile="outreach-2"] .cr-top{background:#EBCFCB}
+.cr-tabs{display:flex;gap:2px;align-items:flex-end;min-width:0;flex:1}
+.cr-tab{height:31px;max-width:190px;flex:1 1 0;display:flex;align-items:center;gap:7px;padding:0 12px;border-radius:9px 9px 0 0;font-size:12.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden}
+.cr-tab i{width:14px;height:14px;border-radius:3px;flex:none;background:var(--ink-3)}
+.cr-tab.on{background:#fff;color:var(--ink);font-weight:600}
+.cr-top .ctl{display:flex;align-self:stretch}
+.cr-top .ctl i{width:40px;display:grid;place-items:center;font-style:normal;font-size:13px;color:var(--ink-2)}
+.cr-top .ctl i.x.hot{background:var(--bad);color:#fff}
+.cr-bar{height:40px;display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line)}
+.cr-nav{display:flex;gap:12px;color:var(--ink-3);font-size:15px}
+.omni{flex:1;height:28px;border-radius:999px;background:#EFF2F7;display:flex;align-items:center;padding:0 14px;font:13px var(--sans);color:var(--ink-2);gap:8px;white-space:nowrap;overflow:hidden}
+.omni::before{content:"";width:9px;height:11px;border:1.6px solid var(--ink-3);border-radius:2px 2px 3px 3px;flex:none}
+.exts{display:flex;gap:6px}
+.ext{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font:800 11px/1 var(--sans);color:#fff;transform:scale(0);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.ext.in{transform:scale(1)}
+.ext.co{background:#2F6FE4}.ext.sq{background:#0E8F7E}
+.avatar{height:26px;display:flex;align-items:center;gap:6px;padding:0 10px 0 3px;border-radius:999px;background:#EEF2FB;font-size:12px;font-weight:700;color:var(--blue)}
+.avatar::before{content:attr(data-i);width:20px;height:20px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:11px}
+#w-chrome[data-profile="outreach-2"] .avatar{background:#F8E7E5;color:#8A2A3C}
+#w-chrome[data-profile="outreach-2"] .avatar::before{background:#8A2A3C}
+.infobar{height:30px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#FFF5DA;border-bottom:1px solid #F0DFA8;font-size:12.5px;color:#5B4A12}
+.infobar::before{content:"";width:14px;height:14px;border-radius:3px;background:repeating-linear-gradient(-45deg,var(--hold) 0 3px,var(--ink) 3px 6px)}
+.vp{position:absolute;left:0;right:0;bottom:0;top:78px;overflow:hidden;background:#fff}
+#w-chrome.auto .vp{top:108px}
+.pg{position:absolute;inset:0;overflow:hidden}
+.pace{position:absolute;right:14px;top:12px;z-index:5;display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:var(--ink);color:var(--paper);font-size:12.5px;font-weight:600;
+  opacity:0;transform:translateY(-6px);transition:all .3s}
+.pace.in{opacity:1;transform:none}
+.pace i{width:14px;height:14px;border-radius:50%;border:2px solid var(--hold);border-right-color:transparent;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.scan{position:absolute;left:0;right:0;height:70px;top:-80px;z-index:4;pointer-events:none;
+  background:linear-gradient(transparent,rgba(242,179,61,.28) 70%,rgba(242,179,61,.9) 70%,rgba(242,179,61,.9) 73%,transparent 73%)}
+.scan.go{animation:scan 1.4s ease-in-out}
+@keyframes scan{from{top:-80px}to{top:100%}}
+
+/* google sign-in */
+.pg-g{display:grid;place-items:center;background:#F1F4F9}
+.gcard{width:420px;background:#fff;border-radius:18px;padding:34px 36px 28px;border:1px solid var(--line)}
+.gword{font:700 22px/1 var(--sans);letter-spacing:-.02em;color:var(--ink)}
+.gcard h3{font:400 26px/1.2 var(--sans);margin:18px 0 4px}
+.gcard p{margin:0 0 22px;color:var(--ink-2);font-size:14px}
+.gfield{border:1.5px solid rgba(28,37,84,.35);border-radius:6px;padding:8px 12px;min-height:50px}
+.gfield.focus{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.gfield span{display:block;font-size:11.5px;color:var(--blue)}
+.gfield b{display:block;font:500 15px/1.4 var(--sans);min-height:21px}
+.gfoot{display:flex;justify-content:flex-end;margin-top:26px}
+.gnext{border:0;border-radius:999px;padding:9px 22px;background:var(--blue);color:#fff;font-weight:700;font-size:14px}
+.gok{display:flex;align-items:center;gap:12px;margin-top:10px;padding:12px;border-radius:10px;background:#DDEFE5;color:var(--ok);font-weight:700;font-size:14px}
+
+/* youtube */
+.yt-top{height:52px;display:flex;align-items:center;gap:14px;padding:0 18px;border-bottom:1px solid #EEE}
+.yt-logo{display:flex;align-items:center;gap:5px;font:800 17px/1 var(--sans);letter-spacing:-.03em}
+.yt-logo i{width:26px;height:18px;border-radius:5px;background:#E0352B;position:relative}
+.yt-logo i::after{content:"";position:absolute;left:10px;top:5px;border-left:8px solid #fff;border-top:4px solid transparent;border-bottom:4px solid transparent}
+.yt-search{flex:0 1 420px;margin:0 auto;height:34px;border:1px solid #DDD;border-radius:999px;padding:0 16px;display:flex;align-items:center;color:#999;font-size:13.5px}
+.yt-signin{padding:6px 12px;border:1px solid #CFD8EA;border-radius:999px;color:#1F63D8;font-weight:700;font-size:13px}
+.yt-av{width:32px;height:32px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px}
+.yt-av.ring{box-shadow:0 0 0 4px var(--hold)}
+.yt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:18px}
+.yt-grid div{aspect-ratio:16/9;border-radius:10px}
+.yt-grid div:nth-child(1){background:linear-gradient(135deg,#F2C6A0,#D8826A)}
+.yt-grid div:nth-child(2){background:linear-gradient(135deg,#9FB7E0,#4E6DB8)}
+.yt-grid div:nth-child(3){background:linear-gradient(135deg,#B9D9C3,#5E9B77)}
+.yt-grid div:nth-child(4){background:linear-gradient(135deg,#E8D9A6,#B59A47)}
+.yt-grid div:nth-child(5){background:linear-gradient(135deg,#D9B8D9,#8E5C9C)}
+.yt-grid div:nth-child(6){background:linear-gradient(135deg,#A8D4DE,#3F8DA0)}
+.yt-grid div:nth-child(7){background:linear-gradient(135deg,#E9B7B2,#B4574E)}
+.yt-grid div:nth-child(8){background:linear-gradient(135deg,#C9CED9,#6E7690)}
+.ch-banner{height:96px;margin:14px 18px 0;border-radius:12px;background:linear-gradient(120deg,#F3D2B5,#E79B7C 60%,#C46A5A)}
+.ch-banner.og{background:linear-gradient(120deg,#B7C8E6,#5B77B6 60%,#2C3F7A)}
+.ch-banner.pt{background:linear-gradient(120deg,#E6E0C8,#B8AB78 60%,#7C7246)}
+.ch-head{display:flex;align-items:center;gap:16px;padding:14px 18px}
+.ch-av{width:72px;height:72px;border-radius:50%;background:#C46A5A;color:#fff;display:grid;place-items:center;font:400 30px/1 var(--serif)}
+.ch-head h3{margin:0;font:800 22px/1.2 var(--sans)}
+.ch-head p{margin:2px 0 0;color:#666;font-size:13px}
+.about{position:absolute;left:50%;top:22px;width:560px;margin-left:-280px;bottom:14px;background:#fff;border-radius:14px;box-shadow:0 20px 50px -10px rgba(0,0,0,.35);border:1px solid #E5E5E5;
+  padding:18px 22px;transform:translateY(110%);transition:transform .5s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+.about.in{transform:none}
+.about h4{margin:0 0 6px;font:800 17px/1.2 var(--sans)}
+.about h5{margin:14px 0 6px;font:700 14px/1.2 var(--sans)}
+.ab-desc{font-size:13.5px;line-height:1.55;color:#222;margin:0}
+.mark{border-radius:3px;transition:background .4s,box-shadow .4s}
+.mark.hl{background:#FCE3A0;box-shadow:0 0 0 2px #FCE3A0}
+.ab-links{list-style:none;margin:0;padding:0;font-size:13px;display:grid;gap:4px}
+.ab-links li{display:flex;gap:10px}
+.ab-links li b{min-width:80px;font-weight:600}
+.ab-links li span{color:#1F63D8}
+.ab-links.hl li{background:#EEF2FB;border-radius:4px}
+.ab-row{display:flex;align-items:center;gap:12px;font-size:13.5px;margin-top:4px;min-height:34px}
+.ab-view{padding:7px 14px;border-radius:999px;background:#F0F0F0;font-weight:700;font-size:13px}
+.ab-email{font:600 14px var(--mono);color:#1F63D8}
+.ab-none{color:#777;font-size:13px}
+.rc{display:flex;align-items:center;gap:12px;width:290px;padding:12px 14px;margin-top:10px;border:1px solid #D3D3D3;border-radius:4px;background:#F9F9F9;font-size:14px;
+  box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.rc-box{width:26px;height:26px;border:2px solid #C1C1C1;border-radius:3px;background:#fff;display:grid;place-items:center;flex:none}
+.rc-box.spin{border-color:#4A90E2;border-radius:50%;border-right-color:transparent;animation:spin .8s linear infinite}
+.rc-box.ok{border:0}
+.rc-box.ok::after{content:"✓";color:#109D58;font:900 24px/1 var(--sans)}
+.rc-brand{margin-left:auto;font-size:9.5px;color:#777;text-align:center;line-height:1.2}
+.ab-submit{margin-top:10px;padding:7px 18px;border-radius:999px;background:#065FD4;color:#fff;font-weight:700;font-size:13px;display:inline-block}
+.rc-pop{position:absolute;left:356px;top:80px;width:330px;background:#fff;border:1px solid #CCC;box-shadow:0 6px 24px rgba(0,0,0,.3);z-index:6;
+  opacity:0;transform:scale(.96);transition:all .3s}
+.rc-pop.in{opacity:1;transform:none}
+.rc-head{background:#4A90E2;color:#fff;padding:14px 16px;font-size:13px;line-height:1.3}
+.rc-head b{display:block;font-size:22px;font-weight:800}
+.rc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px;position:relative}
+.tile{aspect-ratio:1;position:relative;display:grid;place-items:center;transition:transform .2s}
+.tile svg{width:70%;height:70%}
+.tile.sel{transform:scale(.86)}
+.tile.sel::after{content:"✓";position:absolute;left:-4px;top:-4px;width:20px;height:20px;border-radius:50%;background:#4A90E2;color:#fff;display:grid;place-items:center;font:800 12px/1 var(--sans)}
+.tile:nth-child(1){background:linear-gradient(#BFD3E0 55%,#8DA07A 55%)}
+.tile:nth-child(2){background:linear-gradient(#D7DDE3 60%,#9B9B95 60%)}
+.tile:nth-child(3){background:linear-gradient(#C9D8C0,#88A177)}
+.tile:nth-child(4){background:linear-gradient(#E0D7C6 50%,#A99C83 50%)}
+.tile:nth-child(5){background:linear-gradient(#BCCADB 40%,#7D8C9E 40%)}
+.tile:nth-child(6){background:linear-gradient(#D6CBB8,#A3907A)}
+.tile:nth-child(7){background:linear-gradient(#C2D1C9 65%,#7E8E86 65%)}
+.tile:nth-child(8){background:linear-gradient(#DAD3E3 45%,#958CA3 45%)}
+.tile:nth-child(9){background:linear-gradient(#D5DDE5 58%,#8F9AA6 58%)}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.flash.go{animation:flash .6s ease}
+@keyframes flash{0%{opacity:0}15%{opacity:.95}100%{opacity:0}}
+.rc-foot{display:flex;justify-content:flex-end;padding:8px 10px;border-top:1px solid #E5E5E5}
+.rc-verify{background:#4A90E2;color:#fff;font-weight:800;font-size:13px;padding:8px 18px;border-radius:2px}
+
+/* google results */
+.gs-top{display:flex;align-items:center;gap:18px;padding:16px 22px;border-bottom:1px solid #EEE}
+.gs-q{flex:0 1 560px;height:40px;border:1px solid #DDD;border-radius:999px;padding:0 18px;display:flex;align-items:center;font-size:14px}
+.gs-res{padding:10px 22px 0 130px;display:grid;gap:18px}
+.gs-res div{max-width:560px}
+.gs-res small{display:block;font-size:12px;color:#4D5156}
+.gs-res b{display:block;font:400 18px/1.3 var(--sans);color:#1A0DAB}
+.gs-res p{margin:2px 0 0;font-size:13px;color:#4D5156}
+.gs-res .pick{outline:3px solid var(--hold);outline-offset:4px;border-radius:2px}
+
+/* creator website */
+.site-nav{display:flex;align-items:center;gap:22px;padding:18px 34px;border-bottom:1px solid #EEE;font-size:14px}
+.site-nav b{font:400 22px/1 var(--serif);margin-right:auto}
+.site-nav span.hl{background:#FCE3A0;border-radius:4px;padding:2px 6px;margin:-2px -6px}
+.site-hero{margin:28px 34px;height:250px;border-radius:14px;background:linear-gradient(120deg,#B7C8E6,#5B77B6 60%,#2C3F7A);display:flex;align-items:flex-end;padding:24px;color:#fff;font:400 34px/1.1 var(--serif)}
+.site-contact{padding:26px 34px}
+.site-contact h3{font:400 30px/1.1 var(--serif);margin:0 0 6px}
+.site-contact p{margin:0 0 16px;color:#555;font-size:14px}
+.form{display:grid;gap:10px;max-width:420px}
+.form i{display:block;height:36px;border:1px solid #CCC;border-radius:6px}
+.form i.ta{height:80px}
+.form b{justify-self:start;padding:8px 18px;border-radius:6px;background:#2C3F7A;color:#fff;font-size:13px}
+.nomail{position:absolute;right:34px;top:110px;width:230px;padding:12px 14px;border-radius:10px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.45;
+  opacity:0;transition:opacity .3s}
+.nomail.in{opacity:1}
+.nomail b{display:block;font:400 16px/1.2 var(--serif);color:var(--hold);margin-bottom:2px}
+
+/* linkedin */
+.li-wall{display:grid;place-items:center;background:#F4F2EE}
+.li-card{width:400px;background:#fff;border-radius:10px;padding:28px 30px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.li-logo{font:800 22px/1 var(--sans);color:#0A66C2;letter-spacing:-.02em}
+.li-card h3{font:600 24px/1.25 var(--sans);margin:14px 0 4px}
+.li-card p{margin:0 0 18px;color:#666;font-size:13.5px}
+.li-f{border:1px solid #999;border-radius:5px;padding:10px 12px;min-height:44px;margin-bottom:10px;font:15px/1.4 var(--sans)}
+.li-f.focus{border-color:#0A66C2;box-shadow:inset 0 0 0 1px #0A66C2}
+.li-f:empty::before{content:attr(data-ph);color:#888}
+.li-btn{display:block;text-align:center;border-radius:999px;padding:11px;background:#0A66C2;color:#fff;font-weight:700;font-size:15px}
+.li-prof{background:#F4F2EE;padding:16px 20px}
+.li-main{width:560px;background:#fff;border-radius:10px;overflow:hidden;border:1px solid #E3E3E3}
+.li-ban{height:110px;background:linear-gradient(120deg,#B7C8E6,#2C3F7A)}
+.li-av{width:110px;height:110px;border-radius:50%;border:4px solid #fff;background:#5B77B6;margin:-62px 0 0 22px;display:grid;place-items:center;color:#fff;font:400 40px/1 var(--serif)}
+.li-main h3{margin:8px 22px 0;font:700 22px/1.2 var(--sans)}
+.li-main p{margin:4px 22px 0;font-size:14px;color:#333}
+.li-main small{display:block;margin:6px 22px 16px;color:#666;font-size:13px}
+.li-about{border-top:1px solid #EEE;padding:14px 22px;font-size:13.5px;color:#333}
+.li-about b{display:block;font-size:16px;margin-bottom:4px}
+.xpanel{position:absolute;top:14px;right:14px;width:300px;background:#fff;border-radius:12px;box-shadow:0 12px 34px -8px rgba(0,0,0,.35);overflow:hidden;
+  transform:translateX(340px);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.xpanel.in{transform:none}
+.xpanel.sq{top:auto;bottom:14px}
+.xhead{display:flex;align-items:center;gap:8px;padding:12px 14px;color:#fff;font-weight:800;font-size:14px}
+.co .xhead{background:#2F6FE4}.sq .xhead{background:#0E8F7E}
+.xbody{padding:14px}
+.xbody .who{font-weight:700;font-size:14px}
+.xbody .role{font-size:12.5px;color:#666;margin-bottom:12px}
+.xrow{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;background:#F4F6FA;font:13px var(--mono)}
+.xrow .blur{filter:blur(4px);color:#555}
+.xbtn{margin-left:auto;font:700 12px var(--sans);padding:5px 10px;border-radius:6px;background:#2F6FE4;color:#fff}
+.sq .xbtn{background:#0E8F7E}
+.xcred{margin-top:8px;font-size:11.5px;color:#777}
+.launch{position:absolute;right:0;width:26px;height:58px;border-radius:8px 0 0 8px;display:grid;place-items:center;color:#fff;font:800 11px/1 var(--sans)}
+.launch.co{top:150px;background:#2F6FE4}.launch.sq{top:216px;background:#0E8F7E}
+
+/* model + oauth windows */
+#w-model{left:836px;top:404px;width:410px;height:300px;z-index:30}
+.md{padding:12px 16px;font-size:13px}
+.md-row{display:flex;gap:12px}
+.md-thumb{width:92px;height:92px;display:grid;grid-template-columns:repeat(3,1fr);gap:2px;flex:none;border-radius:4px;overflow:hidden}
+.md-thumb i{background:#C6CFDA}
+.md-thumb i:nth-child(2),.md-thumb i:nth-child(4),.md-thumb i:nth-child(9){background:#8FA3BD}
+.md-prompt{font:12px/1.5 var(--mono);color:var(--ink-2);background:#F3F5FA;border-radius:6px;padding:8px 10px;flex:1}
+.md-prompt em{font-style:normal;background:#FCEFD2;border-radius:3px;padding:0 2px;color:var(--ink)}
+.md-resp{margin-top:12px;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;border:1.5px dashed rgba(28,37,84,.3);min-height:46px}
+.md-resp b{font:500 15px var(--mono)}
+.md-resp small{margin-left:auto;color:var(--ink-3);font-size:12px}
+.dots{display:inline-flex;gap:4px}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--ink-3);animation:bob 1s ease-in-out infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes bob{50%{transform:translateY(-5px);opacity:.4}}
+.md-note{margin-top:10px;font-size:12px;color:var(--ink-3);line-height:1.45}
+#w-oauth{left:770px;top:84px;width:470px;height:440px;z-index:30}
+.oa{padding:24px 30px}
+.oa h3{font:400 22px/1.3 var(--sans);margin:14px 0 4px}
+.oa p{margin:0 0 14px;font-size:13.5px;color:var(--ink-2)}
+.oa ul{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:8px;font-size:13.5px}
+.oa li{display:flex;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.oa li::before{content:"✓";color:var(--ok);font-weight:900}
+.oa .act{display:flex;justify-content:flex-end;gap:10px}
+.oa .act span{padding:8px 18px;border-radius:999px;font-weight:700;font-size:13.5px;color:var(--blue)}
+.oa .act span.pri{background:var(--blue);color:#fff}
+
+/* desktop csv file */
+.csv{position:absolute;left:1150px;top:664px;width:74px;text-align:center;font-size:12px;font-weight:600;opacity:0;transition:opacity .3s;z-index:3}
+.csv.in{opacity:1}
+.csv i{display:block;width:44px;height:54px;margin:0 auto 4px;background:#fff;border:1.5px solid var(--ink);border-radius:3px 12px 3px 3px;position:relative}
+.csv i::after{content:"CSV";position:absolute;left:4px;right:4px;bottom:6px;background:var(--ok);color:#fff;font:800 10px/16px var(--sans);border-radius:2px}
+
+/* cursor + effects */
+.cursor{position:absolute;left:0;top:0;width:26px;height:30px;z-index:80;pointer-events:none;transform:translate(760px,420px);opacity:0;transition:opacity .3s}
+.cursor.in{opacity:1}
+.cursor svg{display:block;transform-origin:4px 3px;transition:transform .12s}
+.cursor.down svg{transform:scale(.82)}
+.ripple{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid var(--red);z-index:79;pointer-events:none;opacity:0}
+.ripple.go{animation:rip .5s ease-out}
+@keyframes rip{from{transform:scale(.2);opacity:1}to{transform:scale(1.2);opacity:0}}
+.env{position:absolute;left:0;top:0;z-index:70;width:44px;height:30px;margin:-15px 0 0 -22px;border-radius:3px;pointer-events:none;
+  border:3px solid transparent;background:linear-gradient(#fff,#fff) padding-box,repeating-linear-gradient(-45deg,var(--red) 0 5px,#fff 5px 7px,var(--blue) 7px 12px,#fff 12px 14px) border-box;
+  box-shadow:0 8px 16px -6px rgba(28,37,84,.6)}
+.env::before{content:"";position:absolute;inset:0;background:linear-gradient(to bottom right,transparent 49%,rgba(28,37,84,.35) 50%,transparent 53%),linear-gradient(to bottom left,transparent 49%,rgba(28,37,84,.35) 50%,transparent 53%);background-size:100% 70%;background-repeat:no-repeat}
+.env b{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:5px;font:600 11px var(--mono);background:var(--ink);color:var(--paper);padding:3px 7px;border-radius:5px;white-space:nowrap}
+
+/* end card */
+.endcard{position:absolute;inset:0;z-index:90;display:grid;place-items:center;background:rgba(223,230,239,.95);opacity:0;transition:opacity .5s;pointer-events:none}
+.endcard.in{opacity:1}
+.endbox{width:640px;text-align:center}
+.endbox h2{font:400 46px/1.05 var(--serif);margin:0 0 10px}
+.endbox p{font-size:18px;color:var(--ink-2);margin:0 0 26px}
+.stamps{display:flex;justify-content:center;gap:16px}
+.stampw{filter:drop-shadow(0 10px 14px rgba(28,37,84,.28))}
+.stampc{width:128px;padding:18px 8px 14px;background:var(--paper);text-align:center;
+  -webkit-mask:linear-gradient(#000 0 0) center/calc(100% - 12px) calc(100% - 12px) no-repeat,radial-gradient(farthest-side,#000 96%,transparent) 0 0/12px 12px round;
+  mask:linear-gradient(#000 0 0) center/calc(100% - 12px) calc(100% - 12px) no-repeat,radial-gradient(farthest-side,#000 96%,transparent) 0 0/12px 12px round}
+.stampw:nth-child(1){transform:rotate(-3deg)}.stampw:nth-child(2){transform:rotate(2deg)}.stampw:nth-child(3){transform:rotate(-1.5deg)}.stampw:nth-child(4){transform:rotate(3deg)}
+.stampc b{display:block;font:800 40px/1 var(--sans);font-variant-numeric:lining-nums}
+.stampc span{font-size:13px;color:var(--ink-2)}
+.stampw:nth-child(1) b{color:var(--ink)}.stampw:nth-child(2) b{color:var(--blue)}.stampw:nth-child(3) b{color:var(--ok)}.stampw:nth-child(4) b{color:var(--bad)}
+.fx{position:absolute;inset:0;pointer-events:none;z-index:70}
+
+/* ---------- caption + controls ---------- */
+.below{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:start;margin-top:18px}
+@media (max-width:760px){.below{grid-template-columns:1fr}}
+.cap{min-height:128px}
+.cap-n{font-size:14px;font-weight:600;color:var(--red)}
+.cap h2{font:400 clamp(24px,2.4vw,32px)/1.15 var(--serif);margin:2px 0 6px}
+.cap p{margin:0;font-size:18px;line-height:1.55;max-width:68ch;transition:opacity .25s}
+.cap p.swap{opacity:0}
+.cap code{display:inline-block;margin-top:10px;font:13px var(--mono);color:var(--ink-2);background:rgba(255,255,255,.6);border:1px solid var(--line);padding:3px 9px;border-radius:6px}
+.ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.cbtn{height:44px;min-width:44px;border-radius:999px;border:1.5px solid var(--ink);background:var(--paper);display:inline-grid;place-items:center;cursor:pointer;padding:0 14px;font-weight:700;font-size:14px}
+.cbtn:hover{background:#fff}
+.cbtn.play{width:64px;height:64px;background:var(--ink);color:var(--paper);border:0}
+.cbtn.play:hover{background:var(--blue)}
+.cbtn svg{display:block}
+.speed{display:inline-flex;border:1.5px solid var(--ink);border-radius:999px;overflow:hidden;height:44px}
+.speed button{border:0;background:transparent;padding:0 12px;font-weight:700;font-size:13.5px;cursor:pointer}
+.speed button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+
+.scrub{display:flex;gap:4px;margin-top:14px;height:16px}
+.scrub button{flex:var(--w) 1 0;border:0;padding:0;height:100%;cursor:pointer;background:transparent;position:relative}
+.scrub button::before{content:"";position:absolute;left:0;right:0;top:5px;height:6px;border-radius:3px;background:rgba(28,37,84,.16)}
+.scrub button i{position:absolute;left:0;top:5px;height:6px;border-radius:3px;width:0;
+  background:repeating-linear-gradient(-45deg,var(--red) 0 5px,var(--paper) 5px 7px,var(--blue) 7px 12px,var(--paper) 12px 14px)}
+.scrub button:hover::before{background:rgba(28,37,84,.3)}
+
+/* rail */
+.rail{background:var(--paper);border-radius:14px;padding:18px 16px 14px;border:1px solid var(--line)}
+.rail h3{font:400 20px/1.2 var(--serif);margin:0 0 4px}
+.rail > p{margin:0 0 12px;font-size:13.5px;color:var(--ink-2)}
+.stops{list-style:none;margin:0;padding:0;position:relative}
+.stops::before{content:"";position:absolute;left:13px;top:12px;bottom:12px;border-left:2px dashed rgba(28,37,84,.3)}
+.stops li{position:relative}
+.stops button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;padding:5px 6px 5px 0;cursor:pointer;border-radius:8px;font-size:14px;color:var(--ink-2)}
+.stops button:hover{color:var(--ink);background:rgba(28,37,84,.05)}
+.stops b{width:28px;height:28px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--paper);border:2px solid rgba(28,37,84,.3);font:700 12px/1 var(--sans);color:var(--ink-2);position:relative;font-variant-numeric:lining-nums}
+.stops li.done b{background:var(--ok);border-color:var(--ok);color:#fff;font-size:0}
+.stops li.done b::after{content:"✓";font-size:13px}
+.stops li.now button{color:var(--ink);font-weight:700}
+.stops li.now b{background:var(--ink);border-color:var(--ink);color:var(--paper);box-shadow:0 0 0 4px rgba(39,71,176,.2)}
+.rail-foot{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-3)}
+
+@media (prefers-reduced-motion:reduce){
+  .lane[data-state=busy]{animation:none}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="2" y="7" width="30" height="20" rx="3" fill="#1C2554"/><path d="M3.5 9l13.5 10 13.5-10" fill="none" stroke="#F2B33D" stroke-width="2.4"/></svg>
+    Creator Desk
+  </a>
+  <nav class="nav" aria-label="Pages">
+    <a href="/">Discover</a>
+    <a href="/emails">Outreach</a>
+    <a href="/settings">Settings</a>
+    <a href="/observability">Activity &amp; timing</a>
+    <a href="/automation-flow.html">How it works</a>
+    <a href="/flow/index.html" aria-current="page">Watch a run</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <div class="intro">
+    <h1>Watch one run, start to finish</h1>
+    <p>A replay of what happens on your computer when the system runs: the console starting, browser profiles being set up, discovery workers taking the selected creators, and the outreach leaving your Gmail. Names and addresses are made up.</p>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div class="screen">
+        <div class="stage-wrap" id="stage-wrap">
+          <div class="stage" id="stage" aria-hidden="true"></div>
+        </div>
+        <div class="screen-chin"><i></i></div>
+      </div>
+
+      <div class="scrub" id="scrub" aria-label="Chapters"></div>
+
+      <div class="below">
+        <div class="cap" aria-live="polite">
+          <div class="cap-n" id="cap-n">Chapter 1 of 15</div>
+          <h2 id="cap-t">Start the console</h2>
+          <p id="cap-p">Loading the replay.</p>
+          <code id="cap-c" hidden></code>
+        </div>
+        <div class="ctrls">
+          <button class="cbtn" id="c-prev" aria-label="Previous chapter"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M4 3v12M15 3L7 9l8 6z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+          <button class="cbtn play" id="c-play" aria-label="Pause"><svg id="i-pause" width="22" height="22" viewBox="0 0 22 22"><rect x="5" y="4" width="4" height="14" rx="1" fill="currentColor"/><rect x="13" y="4" width="4" height="14" rx="1" fill="currentColor"/></svg><svg id="i-play" hidden width="22" height="22" viewBox="0 0 22 22"><path d="M7 4l11 7-11 7z" fill="currentColor"/></svg></button>
+          <button class="cbtn" id="c-next" aria-label="Next chapter"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M14 3v12M3 3l8 6-8 6z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+          <div class="speed" role="group" aria-label="Speed">
+            <button data-s="1" aria-pressed="true">1×</button>
+            <button data-s="1.5" aria-pressed="false">1.5×</button>
+            <button data-s="2" aria-pressed="false">2×</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="rail">
+      <h3>The route</h3>
+      <p>Pick any stop to jump there. Space pauses, arrow keys move between stops.</p>
+      <ol class="stops" id="stops"></ol>
+      <div class="rail-foot">Timings are sped up. In a real run each YouTube and LinkedIn step waits a random 3 to 5 seconds, creators are 5 seconds apart, and emails go out 30 seconds apart.</div>
+    </aside>
+  </div>
+</main>
+
+<template id="stage-tpl">
+  <div class="wall">Email-Auto</div>
+
+  <!-- on disk -->
+  <aside class="disk">
+    <div class="disk-h">On disk</div>
+    <div class="disk-sub">What the system writes, as it happens</div>
+    <ul class="tree">
+      <li class="d"><span class="ico dir"></span>Email-Auto/</li>
+      <li class="d l1"><span class="ico dir"></span>profiles/</li>
+      <li class="f l2 in" id="f-test"><span class="ico dir"></span>test/</li>
+      <li class="f l2" id="f-p1"><span class="ico dir"></span>outreach-1/<b class="tag" id="tag-p1">active</b></li>
+      <li class="f l3" id="f-p1-ck"><span class="ico"></span>Cookies</li>
+      <li class="f l3" id="f-p1-ext"><span class="ico dir"></span>Extensions/<span class="note" id="n-ext">0</span></li>
+      <li class="f l3" id="f-p1-lock"><span class="ico"></span>lockfile<b class="tag lock on">in use</b></li>
+      <li class="f l2" id="f-p2"><span class="ico dir"></span>outreach-2/<b class="tag" id="tag-p2">active</b><span class="note" id="n-p2"></span></li>
+      <li class="d l1"><span class="ico dir"></span>data/</li>
+      <li class="f l2" id="f-profiles"><span class="ico"></span>profiles.csv</li>
+      <li class="f l2" id="f-input"><span class="ico"></span>input.csv</li>
+      <li class="f l2" id="f-tasks"><span class="ico"></span>tasks.csv</li>
+      <li class="f l2" id="f-runs"><span class="ico"></span>runs.csv</li>
+      <li class="f l2" id="f-events"><span class="ico"></span>events.csv</li>
+      <li class="f l2" id="f-timings"><span class="ico"></span>timings.csv</li>
+      <li class="f l2" id="f-evidence"><span class="ico"></span>evidence.csv</li>
+      <li class="f l2" id="f-model"><span class="ico"></span>model_requests.csv</li>
+      <li class="f l2" id="f-cap"><span class="ico dir"></span>captcha/youtube/<span class="note">1 png</span></li>
+      <li class="f l2" id="f-results"><span class="ico"></span>results.csv<span class="note" id="n-res">0</span></li>
+      <li class="f l2" id="f-emails"><span class="ico"></span>emails.csv</li>
+      <li class="d l1"><span class="ico dir"></span>secrets/</li>
+      <li class="f l2" id="f-token"><span class="ico"></span>gmail_token.json</li>
+    </ul>
+    <div class="disk-foot">Records are plain CSV files. Browser sessions stay in the profile folders; the Gmail token stays in secrets.</div>
+  </aside>
+
+  <div class="csv" id="csv"><i></i>creators.csv</div>
+
+  <!-- terminal -->
+  <section class="win" id="w-term">
+    <div class="tb">Windows PowerShell<span class="ctl"><i>—</i><i>▢</i><i>✕</i></span></div>
+    <div class="term" id="term"></div>
+  </section>
+
+  <!-- dashboard -->
+  <section class="win" id="w-dash">
+    <div class="tb">Creator Desk, 127.0.0.1:8765<span class="ctl"><i>—</i><i>▢</i><i>✕</i></span></div>
+    <div class="dtop">
+      <span class="bn"><svg width="22" height="22" viewBox="0 0 34 34"><rect x="2" y="7" width="30" height="20" rx="3" fill="#FBFAF6"/><path d="M3.5 9l13.5 10 13.5-10" fill="none" stroke="#D23A2E" stroke-width="2.6"/></svg>Creator Desk</span>
+      <div class="dtabs"><span id="dt-runs" class="on">Discover</span><span id="dt-emails">Outreach</span><span id="dt-settings">Settings</span></div>
+      <span class="gm" id="gm">Gmail not connected</span>
+    </div>
+
+    <div class="view" id="v-runs">
+      <div class="lane" id="lane" data-state="offline">
+        <div class="lstate" id="lstate">No browser</div>
+        <div class="lcur"><b id="cur-name">No run in progress</b><span id="cur-step">Select creators, then Run Discovery</span></div>
+        <span class="ltimer" id="ltimer" hidden></span>
+        <span class="ltag" id="lprof">no profile</span>
+      </div>
+      <div class="needs" id="needs" hidden>
+        <b>Needs you</b><span id="needs-t">LinkedIn wants you to sign in. Sign in in the browser.</span>
+        <span class="btn sm pri">Continue</span><span class="btn sm">Skip step</span>
+      </div>
+      <div class="rgrid">
+        <div>
+          <div class="drop" id="drop">Drop a CSV or Excel file with <b>Creator Name</b> and <b>YouTube Link</b></div>
+          <table class="queue"><tbody>
+            <tr id="q1"><td><span class="box" id="qb1"></span></td><td><b>Lena Bakes</b><small>@lenabakes</small></td><td class="pf" id="q1p">–</td><td id="q1s"><span class="st">Pending</span></td><td><span class="src" id="q1x"><i>YT</i><i>Web</i><i>LI</i></span></td></tr>
+            <tr id="q2"><td><span class="box" id="qb2"></span></td><td><b>Orbit Garage</b><small>@orbitgarage</small></td><td class="pf" id="q2p">–</td><td id="q2s"><span class="st">Pending</span></td><td><span class="src" id="q2x"><i>YT</i><i>Web</i><i>LI</i></span></td></tr>
+            <tr id="q3"><td><span class="box" id="qb3"></span></td><td><b>Paper Trail Studio</b><small>@papertrailstudio</small></td><td class="pf" id="q3p">–</td><td id="q3s"><span class="st">Pending</span></td><td><span class="src" id="q3x"><i>YT</i><i>Web</i><i>LI</i></span></td></tr>
+          </tbody></table>
+          <div class="ctool"><span class="box" id="qall"></span><span>Select all creators</span><span id="qsel">0 selected</span><span class="btn pri" id="b-start" aria-disabled="true">Run Discovery</span></div>
+        </div>
+        <div>
+          <div class="profs-h"><b>Profiles</b><span id="pcap">Up to 1 profile can run at once.</span></div>
+          <ul class="profs">
+            <li class="in"><b>test</b><span class="st" id="pr0">Available</span></li>
+            <li id="pr1-row"><b>outreach-1</b><small>active</small><span class="st" id="pr1">Available</span></li>
+            <li id="pr2-row"><b>outreach-2</b><span class="st" id="pr2">Available</span></li>
+          </ul>
+          <div class="tally">
+            <span class="big"><b id="res-n">0</b> emails found</span>
+            <span>Reveals today <b id="rv-n">0</b>/10</span>
+            <span>LinkedIn views <b id="li-n">0</b>/30</span>
+          </div>
+          <ol class="log" id="log"></ol>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="v-settings" hidden>
+      <div class="sgrid">
+        <section class="card">
+          <h4>Choose a browser profile</h4>
+          <p class="hint">A profile keeps your connected accounts together: its own Chrome folder, sign-ins and extensions.</p>
+          <ul class="plist" id="plist">
+            <li class="in" id="pl-test"><i class="radio"></i>test<small>existing</small></li>
+            <li id="pl-1"><i class="radio"></i>outreach-1<small>Main account</small><span class="chip" id="pc-1">Not set up</span></li>
+            <li id="pl-2"><i class="radio"></i>outreach-2<small>Backup account</small><span class="chip" id="pc-2">Not set up</span></li>
+          </ul>
+          <div class="prow" style="margin-bottom:8px"><span class="btn" id="p-use">Use selected profile</span></div>
+          <div class="prow"><span class="inp" id="p-new" data-ph="Profile ID"></span><span class="inp" id="p-nm" data-ph="Display name"></span><span class="btn pri" id="p-create">Create profile</span></div>
+        </section>
+        <div style="display:grid;gap:14px;align-content:start">
+          <section class="card">
+            <h4>Connect your accounts</h4>
+            <p class="hint">Sign in once in the setup browser. Discovery reuses that session.</p>
+            <div class="brow"><span class="btn" id="b-setup">Open setup browser</span><span class="btn" id="b-check">Check session</span></div>
+          </section>
+          <section class="card">
+            <h4>Session</h4>
+            <dl class="facts">
+              <dt>YouTube</dt><dd id="s-yt" class="mute">Not checked</dd>
+              <dt>ContactOut</dt><dd id="s-co" class="mute">Not checked</dd>
+              <dt>SalesQL</dt><dd id="s-sq" class="mute">Not checked</dd>
+            </dl>
+          </section>
+          <section class="card" id="where">
+            <h4>Choose where to look</h4>
+            <p class="hint">Discovery follows this order. Enable only the methods you need.</p>
+            <ul class="mlist"><li id="m1"><span class="box on"></span>YouTube</li><li id="m2"><span class="box on"></span>Websites &amp; search</li><li id="m3"><span class="box on"></span>LinkedIn</li></ul>
+            <div class="prow"><span class="mute" style="font-size:13px;align-self:center">Search provider</span><span class="inp" id="s-eng" style="font-family:var(--sans)">Google</span></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="v-emails" hidden>
+      <div class="egrid">
+        <section class="card">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h4 style="margin:0">Review your recipients</h4><span class="btn sm" id="b-import" style="margin-left:auto">Import discovered emails</span><span class="btn sm" id="b-bounce">Check bounces</span></div>
+          <table class="etable">
+            <thead><tr><th><span class="box" id="a0"></span></th><th>Address</th><th>Checks</th><th>Delivery</th></tr></thead>
+            <tbody>
+              <tr class="row" id="e1"><td><span class="box" id="a1"></span></td><td class="addr">hello@lena-bakes.example</td><td><span class="chk"><i>format</i><i>receives mail</i><i>role</i></span></td><td class="dlv" id="d1">Not sent</td></tr>
+              <tr class="row" id="e2"><td><span class="box" id="a2"></span></td><td class="addr">business@lena-bakes.example</td><td><span class="chk"><i>format</i><i>receives mail</i><i>role</i></span></td><td class="dlv" id="d2">Not sent</td></tr>
+              <tr class="row" id="e3"><td><span class="box" id="a3"></span></td><td class="addr">sam@orbitgarage.example</td><td><span class="chk"><i>format</i><i>receives mail</i></span></td><td class="dlv" id="d3">Not sent</td></tr>
+              <tr class="row" id="e4"><td><span class="box" id="a4"></span></td><td class="addr">info@papertrail.example</td><td><span class="chk"><i>format</i><i>receives mail</i><i>role</i></span></td><td class="dlv" id="d4">Not sent</td></tr>
+            </tbody>
+          </table>
+        </section>
+        <section class="card compose">
+          <h4>Write your message</h4>
+          <span class="inp">Alex (signs the email)</span>
+          <span class="inp" id="subj">Collaboration idea for <em>{name|your channel}</em></span>
+          <div class="letter" id="letter">Hi <em id="fn">{first_name|there}</em>,<br>I came across your YouTube channel and really enjoy the content you're putting out. We'd love to explore a paid collaboration…<br>Alex</div>
+          <div style="display:flex;gap:8px;margin-top:10px"><span class="btn red" id="b-send">Send</span><span class="btn sm">Use the original text</span></div>
+          <div class="meter"><span>Sent today</span><span class="bar"><i id="m-bar"></i></span><b id="m-n">0 of 50</b></div>
+          <div class="meter" id="m-next" hidden><span class="dots"><i></i><i></i><i></i></span><span id="m-next-t">Next email in 30 s</span></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="confirm" id="confirm">
+      <div class="cbox">
+        <h5>Send emails?</h5>
+        <p>3 emails go out from you@studio.example, one at a time, 30 seconds apart. Today's limit is 50.</p>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn red" id="c-send">Send</span><span class="btn">Cancel</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- chrome -->
+  <section class="win" id="w-chrome" data-profile="outreach-1">
+    <div class="cr-top"><div class="cr-tabs" id="cr-tabs"></div><span class="ctl"><i>—</i><i>▢</i><i class="x" id="cr-x">✕</i></span></div>
+    <div class="cr-bar">
+      <span class="cr-nav">‹ › ↻</span>
+      <span class="omni" id="omni">accounts.google.com</span>
+      <span class="exts"><span class="ext co" id="x-co">CO</span><span class="ext sq" id="x-sq">SQ</span></span>
+      <span class="avatar" id="cr-av" data-i="1">outreach-1</span>
+    </div>
+    <div class="infobar" id="infobar" hidden>Chrome is being controlled by automated test software.</div>
+    <div class="vp">
+      <div class="pace" id="pace"><i></i><span id="pace-t">Waiting 3.8 s</span></div>
+      <div class="scan" id="scan"></div>
+
+      <div class="pg pg-g" id="pg-gsignin">
+        <div class="gcard">
+          <div class="gword">Google</div>
+          <h3 id="g-h">Sign in</h3>
+          <p id="g-sub">to continue to YouTube</p>
+          <div class="gfield" id="g-field"><span id="g-label">Email or phone</span><b id="g-in"></b></div>
+          <div class="gfoot"><span class="gnext" id="g-next">Next</span></div>
+          <div class="gok" id="g-ok" hidden>✓ Signed in. This profile remembers it.</div>
+        </div>
+      </div>
+
+      <div class="pg" id="pg-ythome" hidden>
+        <div class="yt-top"><span class="yt-logo"><i></i>YouTube</span><span class="yt-search">Search</span><span class="yt-signin" id="yt-signin">Sign in</span><span class="yt-av" id="yt-av" hidden>O</span></div>
+        <div class="yt-grid"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+      </div>
+
+      <div class="pg" id="pg-store" hidden style="background:#F8F9FB">
+        <div style="padding:22px 34px;border-bottom:1px solid #E5E5E5;font:700 18px var(--sans)">chrome web store</div>
+        <div style="display:flex;gap:22px;align-items:center;padding:34px">
+          <div id="st-icon" style="width:96px;height:96px;border-radius:22px;background:#2F6FE4;color:#fff;display:grid;place-items:center;font:800 30px var(--sans)">CO</div>
+          <div style="flex:1"><div id="st-name" style="font:700 26px/1.2 var(--sans)">ContactOut</div><div id="st-desc" style="color:#555;font-size:14px;margin-top:4px">Find emails and phone numbers on LinkedIn profiles</div><div style="color:#777;font-size:13px;margin-top:6px">★★★★☆ Extension, Productivity</div></div>
+          <span class="gnext" id="st-add">Add to Chrome</span>
+        </div>
+        <div style="margin:0 34px;height:220px;border-radius:12px;background:linear-gradient(120deg,#DDE6F7,#B8C9EE)" id="st-shot"></div>
+        <div id="st-dlg" hidden style="position:absolute;left:50%;top:60px;margin-left:-190px;width:380px;background:#fff;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.3);padding:20px 22px">
+          <div style="font:600 17px var(--sans)" id="st-dq">Add "ContactOut"?</div>
+          <div style="font-size:13.5px;color:#555;margin:8px 0 18px">It can read and change your data on linkedin.com</div>
+          <div style="display:flex;justify-content:flex-end;gap:10px"><span style="padding:8px 16px;font-weight:700;font-size:13.5px;color:var(--blue)">Cancel</span><span class="gnext" id="st-ok">Add extension</span></div>
+        </div>
+      </div>
+
+      <div class="pg" id="pg-ytch" hidden>
+        <div class="yt-top"><span class="yt-logo"><i></i>YouTube</span><span class="yt-search">Search</span><span class="yt-av">O</span></div>
+        <div class="ch-banner" id="ch-ban"></div>
+        <div class="ch-head"><div class="ch-av" id="ch-av">L</div><div><h3 id="ch-name">Lena Bakes</h3><p id="ch-meta">@lenabakes, 214K subscribers, 380 videos</p></div></div>
+        <div class="about" id="about">
+          <h4>About</h4>
+          <h5>Description</h5>
+          <p class="ab-desc" id="ab-desc"></p>
+          <h5>Links</h5>
+          <ul class="ab-links" id="ab-links"></ul>
+          <h5>Channel details</h5>
+          <div class="ab-row" id="ab-row"><span class="ab-view" id="ab-view">View email address</span><span class="ab-email" id="ab-email" hidden></span><span class="ab-none" id="ab-none" hidden>No business email listed</span></div>
+          <div class="rc" id="rc" hidden><span class="rc-box" id="rc-box"></span>I'm not a robot<span class="rc-brand">reCAPTCHA<br>Privacy, Terms</span></div>
+          <span class="ab-submit" id="ab-submit" hidden>Submit</span>
+        </div>
+        <div class="rc-pop" id="rc-pop">
+          <div class="rc-head">Select all images with<b>bicycles</b>Click verify once there are none left.</div>
+          <div class="rc-grid" id="rc-grid"></div>
+          <div class="rc-foot"><span class="rc-verify" id="rc-verify">VERIFY</span></div>
+        </div>
+      </div>
+
+      <div class="pg" id="pg-gs" hidden>
+        <div class="gs-top"><span class="gword">Google</span><span class="gs-q" id="gs-q"></span></div>
+        <div class="gs-res">
+          <div id="gs-1"><small>orbitgarage.example</small><b>Orbit Garage, restoring old motorbikes</b><p>Builds, parts lists and the stories behind every bike in the shop.</p></div>
+          <div><small>youtube.com › @orbitgarage</small><b>Orbit Garage, YouTube</b><p>Weekly builds from a two-person workshop.</p></div>
+          <div><small>instagram.com › orbitgarage</small><b>Orbit Garage (@orbitgarage)</b><p>Photos and reels from the shop floor.</p></div>
+        </div>
+      </div>
+
+      <div class="pg" id="pg-site" hidden>
+        <div class="site-nav"><b>Orbit Garage</b><span>Builds</span><span>Shop</span><span id="site-contact">Contact</span></div>
+        <div class="site-hero" id="site-hero">Old bikes, new miles.</div>
+        <div class="site-contact" id="site-cpage" hidden>
+          <h3>Get in touch</h3><p>Questions about a build? Send us a message.</p>
+          <div class="form"><i></i><i></i><i class="ta"></i><b>Send</b></div>
+        </div>
+        <div class="nomail" id="nomail"><b>No address on this page</b>Only a contact form. The page is saved as evidence and the search moves on.</div>
+      </div>
+
+      <div class="pg li-wall" id="pg-liwall" hidden>
+        <div class="li-card">
+          <div class="li-logo">LinkedIn</div>
+          <h3>Sign in to see Sam's full profile</h3>
+          <p>Stay updated on your professional world.</p>
+          <div class="li-f" id="li-email" data-ph="Email"></div>
+          <div class="li-f" id="li-pass" data-ph="Password"></div>
+          <span class="li-btn" id="li-go">Sign in</span>
+        </div>
+      </div>
+
+      <div class="pg li-prof" id="pg-liprof" hidden>
+        <div class="li-main">
+          <div class="li-ban"></div>
+          <div class="li-av">S</div>
+          <h3>Sam Ortiz</h3>
+          <p>Founder, Orbit Garage. Restoring motorbikes on camera.</p>
+          <small>Lisbon, 500+ connections</small>
+          <div class="li-about"><b>About</b>Two-person workshop and YouTube channel. Find us at youtube.com/@orbitgarage.</div>
+        </div>
+        <span class="launch co" id="co-launch">CO</span>
+        <span class="launch sq" id="sq-launch">SQ</span>
+        <div class="xpanel co" id="co-panel">
+          <div class="xhead">ContactOut</div>
+          <div class="xbody"><div class="who">Sam Ortiz</div><div class="role">Founder, Orbit Garage</div>
+            <div class="xrow" id="co-row"><span class="blur" id="co-mail">s••@orbitgarage.ex•••</span><span class="xbtn" id="co-btn">Reveal</span></div>
+            <div class="xcred" id="co-cred">Reveals use your ContactOut credits.</div></div>
+        </div>
+        <div class="xpanel sq" id="sq-panel">
+          <div class="xhead">SalesQL</div>
+          <div class="xbody"><div class="who">Sam Ortiz</div><div class="role">Founder, Orbit Garage</div>
+            <div class="xrow" id="sq-row"><span id="sq-mail">sam@orbitgarage.example</span><span class="xbtn">Known</span></div>
+            <div class="xcred">Same address as ContactOut, so nothing new is saved.</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- model server -->
+  <section class="win" id="w-model">
+    <div class="tb">Your model server, GLM-4.6V-Flash<span class="ctl"><i>—</i><i>▢</i><i>✕</i></span></div>
+    <div class="md">
+      <div class="md-row">
+        <div class="md-thumb"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="md-prompt">Grid image + prompt from prompts/image-grid.txt:<br>"Which numbered tiles contain <em>bicycles</em>? Answer with tile numbers."</div>
+      </div>
+      <div class="md-resp" id="md-resp"><span class="dots"><i></i><i></i><i></i></span><span class="mute" style="font-size:13px">Thinking</span></div>
+      <div class="md-note">The request, the exact prompt, the reply and how long it took are saved to model_requests.csv for review.</div>
+    </div>
+  </section>
+
+  <!-- default browser for Gmail consent -->
+  <section class="win" id="w-oauth">
+    <div class="tb">Your default browser, accounts.google.com<span class="ctl"><i>—</i><i>▢</i><i>✕</i></span></div>
+    <div class="oa">
+      <div class="gword">Google</div>
+      <h3>Email discovery console wants access to your Google Account</h3>
+      <p>you@studio.example</p>
+      <ul><li>Send email on your behalf</li><li>Read your messages, to spot bounce notices</li></ul>
+      <div class="act"><span>Cancel</span><span class="pri" id="oa-allow">Allow</span></div>
+    </div>
+  </section>
+
+  <div class="fx" id="fx"></div>
+  <div class="ripple" id="ripple"></div>
+  <div class="cursor" id="cursor"><svg width="26" height="30" viewBox="0 0 26 30"><path d="M3 2l0 22 6-5.5 4.2 9 3.8-1.8-4.2-8.8 8.2-.4z" fill="#1C2554" stroke="#FBFAF6" stroke-width="1.8" stroke-linejoin="round"/></svg></div>
+
+  <div class="endcard" id="endcard">
+    <div class="endbox">
+      <h2>That's one complete run</h2>
+      <p>Three creators in, four addresses found and checked, three emails sent from your own Gmail.</p>
+      <div class="stamps">
+        <div class="stampw"><div class="stampc"><b>3</b><span>creators</span></div></div>
+        <div class="stampw"><div class="stampc"><b>4</b><span>emails found</span></div></div>
+        <div class="stampw"><div class="stampc"><b>3</b><span>sent</span></div></div>
+        <div class="stampw"><div class="stampc"><b>1</b><span>bounced</span></div></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+(() => {
+'use strict';
+const stage = document.getElementById('stage');
+const wrap = document.getElementById('stage-wrap');
+const tpl = document.getElementById('stage-tpl');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let k = 1;
+const q = s => stage.querySelector(s);
+
+/* ---------------- scale ---------------- */
+function fit(){ k = wrap.clientWidth / 1280; stage.style.transform = `scale(${k})`; }
+new ResizeObserver(fit).observe(wrap);
+
+/* ---------------- clock ---------------- */
+class Abort extends Error {}
+const clock = { playing:false, speed:1, gen:0, ff:false, count:0, timers:[], anims:new Set() };
+function wait(ms){
+  const g = clock.gen;
+  if (clock.ff){ clock.count += ms; return Promise.resolve(); }
+  return new Promise((res, rej) => clock.timers.push({ left:ms, res, rej, g }));
+}
+let last = performance.now(), chElapsed = 0;
+function tick(){
+  const now = performance.now(), dt = Math.min(100, now - last); last = now;
+  if (clock.playing){
+    const d = dt * clock.speed;
+    chElapsed += d;
+    const due = [];
+    clock.timers = clock.timers.filter(t => { t.left -= d; if (t.left <= 0){ due.push(t); return false; } return true; });
+    due.forEach(t => t.res());
+    paintProgress();
+  }
+}
+setInterval(tick, 16);
+function abortAll(){
+  clock.gen++;
+  const ts = clock.timers; clock.timers = [];
+  ts.forEach(t => t.rej(new Abort()));
+  clock.anims.forEach(a => { try { a.cancel(); } catch(e){} });
+  clock.anims.clear();
+}
+function anim(el, frames, ms, opts = {}){
+  if (clock.ff) return null;
+  const a = el.animate(frames, Object.assign({ duration:ms, fill:'forwards', easing:'cubic-bezier(.45,.05,.25,1)' }, opts));
+  a.playbackRate = clock.speed;
+  if (!clock.playing) a.pause();
+  clock.anims.add(a);
+  a.onfinish = () => clock.anims.delete(a);
+  return a;
+}
+
+/* ---------------- helpers ---------------- */
+const $$ = s => [...stage.querySelectorAll(s)];
+let zTop = 10;
+function open(sel){ const w = q(sel); w.style.zIndex = ++zTop; w.classList.add('open'); }
+function close(sel){ q(sel).classList.remove('open'); }
+function front(sel){ q(sel).style.zIndex = ++zTop; }
+function show(sel, on = true){ q(sel).hidden = !on; }
+function cls(sel, c, on = true){ q(sel).classList.toggle(c, on); }
+function text(sel, t){ q(sel).textContent = t; }
+function html(sel, h){ q(sel).innerHTML = h; }
+function appear(...sels){ sels.forEach(s => { const el = q(s); if (!el.classList.contains('in')){ el.classList.add('in'); ping(s); } }); }
+function ping(sel){ if (clock.ff) return; const el = q(sel); el.classList.remove('ping'); void el.offsetWidth; el.classList.add('ping'); }
+
+function pt(target){
+  if (typeof target === 'object') return target;
+  const el = q(target), r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
+  return { x:(r.left + r.width/2 - s.left)/k, y:(r.top + r.height/2 - s.top)/k };
+}
+let cur = { x:760, y:420 };
+async function moveTo(target, ms = 650, dx = 0, dy = 0){
+  const p = pt(target); p.x += dx; p.y += dy;
+  const c = q('#cursor'); c.classList.add('in');
+  const from = `translate(${cur.x}px,${cur.y}px)`, to = `translate(${p.x}px,${p.y}px)`;
+  cur = { x:p.x, y:p.y };
+  anim(c, [{ transform:from }, { transform:to }], ms);
+  c.style.transform = to;
+  await wait(ms);
+}
+async function click(target, ms = 650){
+  await moveTo(target, ms);
+  if (!clock.ff){
+    const c = q('#cursor'), r = q('#ripple');
+    c.classList.add('down'); r.style.left = cur.x + 4 + 'px'; r.style.top = cur.y + 3 + 'px';
+    r.classList.remove('go'); void r.offsetWidth; r.classList.add('go');
+    await wait(140); c.classList.remove('down'); await wait(120);
+  } else await wait(260);
+}
+async function type(sel, str, per = 55){
+  const el = q(sel);
+  el.classList.add('caret');
+  for (const ch of str){ el.textContent += ch; await wait(per); }
+  el.classList.remove('caret');
+}
+async function fly(from, to, label, ms = 1100){
+  if (!clock.ff){
+    const a = pt(from), b = pt(to);
+    const env = document.createElement('div'); env.className = 'env';
+    if (label){ const t = document.createElement('b'); t.textContent = label; env.appendChild(t); }
+    q('#fx').appendChild(env);
+    const mid = { x:(a.x + b.x)/2, y:Math.min(a.y, b.y) - 90 };
+    const an = anim(env, [
+      { transform:`translate(${a.x}px,${a.y}px) rotate(-8deg) scale(.6)`, offset:0 },
+      { transform:`translate(${mid.x}px,${mid.y}px) rotate(6deg) scale(1)`, offset:.5 },
+      { transform:`translate(${b.x}px,${b.y}px) rotate(0deg) scale(.5)`, offset:1 }
+    ], ms, { easing:'ease-in-out' });
+    if (an) an.finished.then(() => env.remove(), () => env.remove());
+  }
+  await wait(ms);
+}
+
+/* fake clock for log stamps */
+let t0 = 9*3600 + 30*60;
+function stamp(){ t0 += 3; const h = Math.floor(t0/3600), m = Math.floor(t0/60)%60, s = t0%60; return [h,m,s].map(n => String(n).padStart(2,'0')).join(':'); }
+function term(line, c = ''){
+  const t = q('#term'), d = document.createElement('div'); d.textContent = line; if (c) d.className = c;
+  t.appendChild(d); while (t.children.length > 14) t.firstChild.remove();
+}
+function log(msg, level = 'info'){
+  const s = stamp();
+  const ol = q('#log'), li = document.createElement('li'); if (level !== 'info') li.className = level;
+  li.innerHTML = `<time>${s}</time>`; li.appendChild(document.createTextNode(msg));
+  ol.appendChild(li); while (ol.children.length > 12) ol.firstChild.remove();
+  term(`[${s}] ${(level === 'ok' ? 'info' : level).toUpperCase().padEnd(5)} ${msg}`, level === 'warn' ? 'warn' : level === 'error' ? 'err' : '');
+}
+const STATES = { offline:'No browser', setup:'Setup browser open', idle:'Ready', busy:'Working', paused:'Needs you' };
+function lane(s){ q('#lane').dataset.state = s; text('#lstate', STATES[s]); }
+function current(name, step){ text('#cur-name', name); text('#cur-step', step); }
+function qstat(n, label, c = ''){ html(`#q${n}s`, `<span class="st ${c}">${label}</span>`); }
+/* per-creator source chips, in run order: YouTube, websites & search, LinkedIn */
+function srcs(n, ...states){ $$(`#q${n}x i`).forEach((el, i) => { if (states[i] !== undefined) el.className = states[i]; }); }
+function pstat(n, label, c = ''){ const el = q('#pr' + n); el.textContent = label; el.className = 'st ' + c; }
+function view(v){
+  ['runs','emails','settings'].forEach(x => { show('#v-' + x, x === v); cls('#dt-' + x, 'on', x === v); });
+}
+function tabs(list, active = 0){
+  html('#cr-tabs', list.map((t, i) => `<span class="cr-tab${i === active ? ' on' : ''}"><i></i>${t}</span>`).join(''));
+}
+function page(id, url){
+  $$('.pg').forEach(p => p.hidden = p.id !== 'pg-' + id);
+  if (url) text('#omni', url);
+}
+function chrome(profile, automated){
+  const w = q('#w-chrome');
+  w.dataset.profile = profile;
+  w.classList.toggle('auto', automated);
+  show('#infobar', automated);
+  text('#cr-av', profile); q('#cr-av').dataset.i = profile.slice(-1);
+}
+let results = 0;
+function found(n = 1){ results += n; text('#res-n', results); text('#n-res', results); }
+async function pace(label, secs, ms = 1400){
+  text('#pace-t', `Waiting ${secs.toFixed(1)} s before ${label}`); cls('#pace', 'in');
+  const steps = 7;
+  for (let i = steps; i > 0; i--){ text('#pace-t', `Waiting ${(secs * i / steps).toFixed(1)} s before ${label}`); await wait(ms / steps); }
+  cls('#pace', 'in', false);
+}
+const say = (t, code) => capSay(t, code);
+
+/* bicycle tiles */
+const BIKE = '<svg viewBox="0 0 40 28"><g fill="none" stroke="#1C2554" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="19" r="7"/><circle cx="31" cy="19" r="7"/><path d="M9 19l7-10h11l4 10M16 9l4 10 7-10M20 19H9M13 6h6M25 5h5"/></g></svg>';
+const HOUSE = '<svg viewBox="0 0 40 28"><path d="M8 26V13l12-9 12 9v13z" fill="#FBFAF6" stroke="#4A5378" stroke-width="2"/><rect x="17" y="17" width="6" height="9" fill="#4A5378"/></svg>';
+const TREE = '<svg viewBox="0 0 40 28"><circle cx="20" cy="11" r="9" fill="#5E8A62"/><rect x="18" y="18" width="4" height="9" fill="#6B4E36"/></svg>';
+const SIGN = '<svg viewBox="0 0 40 28"><rect x="19" y="10" width="2.5" height="17" fill="#4A5378"/><circle cx="20" cy="9" r="7" fill="#D23A2E"/><rect x="15" y="8" width="10" height="2.5" fill="#fff"/></svg>';
+const CAR = '<svg viewBox="0 0 40 28"><path d="M5 20v-5l5-6h16l6 6h3v5z" fill="#2747B0"/><circle cx="12" cy="21" r="3.5" fill="#1C2554"/><circle cx="29" cy="21" r="3.5" fill="#1C2554"/></svg>';
+const TILES = [HOUSE, BIKE, TREE, BIKE, SIGN, CAR, TREE, HOUSE, BIKE];
+
+function channel(c){
+  text('#ch-name', c.name); text('#ch-meta', c.meta); text('#ch-av', c.name[0]);
+  q('#ch-ban').className = 'ch-banner ' + (c.ban || '');
+  q('#ch-av').style.background = c.color;
+  html('#ab-desc', c.desc);
+  html('#ab-links', c.links.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join(''));
+  q('#ab-links').classList.remove('hl');
+  show('#ab-view', c.view); show('#ab-email', false); show('#ab-none', !c.view);
+  show('#rc', false); show('#ab-submit', false); cls('#about', 'in', false);
+}
+
+/* ---------------- chapters ---------------- */
+const CH = [
+{ t:'Start the console', run: async () => {
+  say('You start everything with one command in PowerShell. It creates the CSV files it needs, starts a small server on your own computer and opens the console in your browser.', 'main.py, then dashboard.serve()');
+  open('#w-term');
+  term('PS D:\\Intellema\\Email-Auto>', 'ps');
+  await wait(500);
+  const line = q('#term').lastChild; line.classList.add('caret');
+  for (const ch of ' uv run main.py'){ line.textContent += ch; await wait(70); }
+  line.classList.remove('caret');
+  await wait(500);
+  for (const f of ['#f-profiles', '#f-input', '#f-tasks', '#f-runs', '#f-events', '#f-timings', '#f-evidence', '#f-model', '#f-results', '#f-emails']){ appear(f); await wait(110); }
+  term('[09:30:00] INFO  Dashboard running at http://127.0.0.1:8765/  (Ctrl+C to quit)', 'dim');
+  await wait(1100);
+  open('#w-dash'); view('runs');
+  await wait(900);
+  say('Every record file is created with its header row. If another program holds port 8765, the console takes the next free port and says so.', 'core/csv_storage.py, ensure_files()');
+  await wait(2200);
+  say('Creator Desk opens on Discover. No browser is running yet: Chrome only opens when you ask for it.', 'dashboard.py, serve()');
+  await moveTo('#lstate', 900);
+  await wait(2600);
+}},
+
+{ t:'Create browser profiles', run: async () => {
+  say('A profile is a separate Chrome folder. Each one keeps its own Google sign-in, cookies and extensions, so you can run more than one account without them mixing.', 'core/profiles.py, create()');
+  await click('#dt-settings'); view('settings');
+  await wait(500);
+  await click('#p-new'); cls('#p-new', 'focus');
+  await type('#p-new', 'outreach-1', 70);
+  cls('#p-new', 'focus', false);
+  await click('#p-nm', 400); cls('#p-nm', 'focus');
+  await type('#p-nm', 'Main account', 50);
+  await click('#p-create'); cls('#p-nm', 'focus', false); text('#p-new', ''); text('#p-nm', '');
+  appear('#pl-1'); appear('#f-p1'); ping('#f-profiles'); cls('#pr1-row', 'in'); log('Created profile outreach-1');
+  await wait(900);
+  await click('#p-new', 500); cls('#p-new', 'focus');
+  await type('#p-new', 'outreach-2', 60);
+  cls('#p-new', 'focus', false);
+  await click('#p-nm', 400); cls('#p-nm', 'focus');
+  await type('#p-nm', 'Backup account', 45);
+  await click('#p-create'); cls('#p-nm', 'focus', false); text('#p-new', ''); text('#p-nm', '');
+  appear('#pl-2'); appear('#f-p2'); ping('#f-profiles'); cls('#pr2-row', 'in'); log('Created profile outreach-2');
+  await wait(1000);
+  say('Pick the profile to work with and choose Use selected profile. The setup browser and the session check use it. You can switch only while no browser has it open.', 'core/profiles.py, activate()');
+  await click('#pl-1');
+  cls('#pl-1', 'act');
+  await click('#p-use', 500);
+  cls('#tag-p1', 'on'); ping('#f-p1'); text('#lprof', 'outreach-1');
+  log('Selected browser profile outreach-1');
+  await wait(2600);
+}},
+
+{ t:'Sign in with the setup browser', run: async () => {
+  say('The setup browser is a plain Chrome window on the profile folder, not an automated one. Google sees an ordinary sign-in.', 'core/browser_manager.py, open_setup_browser()');
+  await click('#b-setup');
+  lane('setup'); pstat(1, 'Unavailable', 'pause'); log('Setup browser opened. Sign in and install extensions, then close that window.');
+  chrome('outreach-1', false); tabs(['Sign in, Google Accounts', 'YouTube', 'Chrome Web Store'], 0);
+  page('gsignin', 'accounts.google.com');
+  await wait(300); open('#w-chrome'); await wait(900);
+  await click('#g-field'); cls('#g-field', 'focus');
+  await type('#g-in', 'you@studio.example', 55);
+  await click('#g-next');
+  text('#g-h', 'Welcome'); text('#g-sub', 'you@studio.example'); text('#g-label', 'Enter your password'); text('#g-in', '');
+  await wait(500);
+  await type('#g-in', '••••••••••••', 60);
+  await click('#g-next');
+  cls('#g-field', 'focus', false); show('#g-ok'); appear('#f-p1-ck');
+  await wait(1300);
+  say('Sign in to YouTube in the same window. The sign-in is saved in the profile folder, so later runs start signed in.');
+  tabs(['Sign in, Google Accounts', 'YouTube', 'Chrome Web Store'], 1);
+  page('ythome', 'youtube.com'); show('#yt-signin', false); show('#yt-av');
+  await moveTo('#yt-av', 700);
+  await wait(1500);
+  say('Install the ContactOut and SalesQL extensions from the Chrome Web Store. Later they reveal contact details on LinkedIn profiles.');
+  tabs(['Sign in, Google Accounts', 'YouTube', 'Chrome Web Store'], 2);
+  page('store', 'chromewebstore.google.com/detail/contactout');
+  await wait(600);
+  await click('#st-add'); show('#st-dlg'); await wait(500);
+  await click('#st-ok'); show('#st-dlg', false); text('#st-add', 'Remove from Chrome');
+  cls('#x-co', 'in'); appear('#f-p1-ext'); text('#n-ext', '1');
+  await wait(900);
+  text('#omni', 'chromewebstore.google.com/detail/salesql');
+  text('#st-name', 'SalesQL'); text('#st-desc', 'Email finder for LinkedIn'); text('#st-icon', 'SQ'); q('#st-icon').style.background = '#0E8F7E';
+  text('#st-add', 'Add to Chrome'); text('#st-dq', 'Add "SalesQL"?');
+  await wait(500);
+  await click('#st-add'); show('#st-dlg'); await wait(400);
+  await click('#st-ok'); show('#st-dlg', false); text('#st-add', 'Remove from Chrome');
+  cls('#x-sq', 'in'); text('#n-ext', '2'); ping('#f-p1-ext');
+  await wait(1000);
+  say('Close the window when you are done. Everything you set up stays in the outreach-1 folder.');
+  await moveTo('#cr-x', 800); cls('#cr-x', 'hot'); await wait(200); await click('#cr-x', 200);
+  close('#w-chrome'); cls('#cr-x', 'hot', false); lane('offline'); pstat(1, 'Available');
+  text('#pc-1', 'Signed in'); cls('#pc-1', 'ok');
+  await wait(1600);
+}},
+
+{ t:'Set up a second profile', run: async () => {
+  say('Repeat this for every account you want to use. Here outreach-2 gets its own Google account and its own copy of the extensions.');
+  await click('#pl-2');
+  cls('#pl-1', 'act', false); cls('#pl-2', 'act');
+  await click('#p-use', 450);
+  cls('#tag-p1', 'on', false); cls('#tag-p2', 'on'); ping('#f-p2'); text('#lprof', 'outreach-2');
+  log('Selected browser profile outreach-2');
+  await wait(600);
+  await click('#b-setup', 500);
+  lane('setup'); pstat(2, 'Unavailable', 'pause');
+  chrome('outreach-2', false); tabs(['Sign in, Google Accounts', 'YouTube', 'Chrome Web Store'], 0);
+  cls('#x-co', 'in', false); cls('#x-sq', 'in', false);
+  page('gsignin', 'accounts.google.com');
+  text('#g-h', 'Sign in'); text('#g-sub', 'to continue to YouTube'); text('#g-label', 'Email or phone'); text('#g-in', ''); show('#g-ok', false);
+  open('#w-chrome'); await wait(800);
+  cls('#g-field', 'focus');
+  await type('#g-in', 'backup@studio.example', 35);
+  await wait(300);
+  text('#g-h', 'Welcome'); text('#g-sub', 'backup@studio.example'); show('#g-ok'); cls('#g-field', 'focus', false);
+  await wait(900);
+  tabs(['Sign in, Google Accounts', 'YouTube', 'Chrome Web Store'], 2);
+  page('store', 'chromewebstore.google.com');
+  cls('#x-co', 'in'); await wait(350); cls('#x-sq', 'in');
+  text('#n-p2', 'signed in'); ping('#f-p2');
+  await wait(1200);
+  await moveTo('#cr-x', 600); await click('#cr-x', 200);
+  close('#w-chrome'); lane('offline'); pstat(2, 'Available');
+  text('#pc-2', 'Signed in'); cls('#pc-2', 'ok');
+  await wait(700);
+  say('Back to outreach-1. The browser is closed, so switching is allowed. Both profiles stay available to discovery either way.', 'core/runner.py, select_profile()');
+  await click('#pl-1');
+  cls('#pl-2', 'act', false); cls('#pl-1', 'act');
+  await click('#p-use', 450);
+  cls('#tag-p2', 'on', false); cls('#tag-p1', 'on'); text('#lprof', 'outreach-1');
+  log('Selected browser profile outreach-1');
+  await wait(2200);
+}},
+
+{ t:'Check the session', run: async () => {
+  say('Check session opens the automation browser: Chrome driven by Playwright, on the same profile folder. The saved sign-in and extensions come with it.', 'core/runner.py, _check_session()');
+  await click('#b-check');
+  lane('busy'); pstat(1, 'Unavailable', 'pause'); log('Launching headed chrome with profile outreach-1');
+  chrome('outreach-1', true); tabs(['YouTube'], 0); cls('#x-co', 'in'); cls('#x-sq', 'in');
+  page('ythome', 'youtube.com/?hl=en'); show('#yt-signin', false); show('#yt-av');
+  appear('#f-p1-lock');
+  await wait(300); open('#w-chrome'); await wait(1200);
+  say('Chrome locks the profile folder while it is open. That is why the setup browser and the automation browser can never run on it at the same time.');
+  await moveTo('#f-p1-lock', 900);
+  await wait(1700);
+  log('Checking session: YouTube sign-in and extensions');
+  say('It looks for your avatar in the YouTube top bar, then counts the extensions that are installed and actually running.');
+  await moveTo('#yt-av', 900); cls('#yt-av', 'ring');
+  await wait(1200);
+  front('#w-dash');
+  await wait(400);
+  q('#s-yt').className = 'ok'; text('#s-yt', 'Signed in'); await wait(400);
+  q('#s-co').className = 'ok'; text('#s-co', 'Installed, running'); await wait(400);
+  q('#s-sq').className = 'ok'; text('#s-sq', 'Installed, running');
+  log('Session check: YouTube signed in = True; extensions installed: ContactOut, SalesQL; running: 2', 'ok');
+  lane('idle'); cls('#yt-av', 'ring', false);
+  await wait(2600);
+}},
+
+{ t:'Choose where to look', run: async () => {
+  say('Still in Settings, pick the sources. For each creator, discovery tries them in this order: the YouTube channel, then websites and web search, then LinkedIn.', 'core/ui_settings.py, enabled_methods()');
+  front('#w-dash');
+  await moveTo('#where', 700);
+  for (const n of [1, 2, 3]){ cls('#m' + n, 'hl'); await wait(700); cls('#m' + n, 'hl', false); }
+  await wait(400);
+  say('Web search runs in this Chrome on Google. Exa Answer asks Exa for the contact email directly. If Websites & search is the only source and Exa is the provider, discovery runs without a browser at all.', 'discovery/direct_search.py, discover()');
+  await click('#s-eng'); cls('#s-eng', 'focus');
+  for (const o of ['Exa Answer', 'Google, then Exa', 'Google']){ text('#s-eng', o); await wait(800); }
+  cls('#s-eng', 'focus', false);
+  await wait(600);
+  say('With "stop when found" on, once a creator has an email confirmed by its own channel, the remaining sources are skipped. That saves searches, LinkedIn profile views and extension credits.', 'config.py, STOP_WHEN_FOUND');
+  await wait(3200);
+}},
+
+{ t:'Queue the creators', run: async () => {
+  say('Give it a list of creators: a CSV or Excel file with Creator Name and YouTube Link columns. You can also add one creator by hand.', 'core/task_manager.py, import_csv_text()');
+  await click('#dt-runs'); view('runs');
+  cls('#csv', 'in');
+  await wait(700);
+  await moveTo('#csv', 800);
+  q('#cursor').classList.add('down');
+  await wait(200);
+  const c = q('#csv'), a = pt('#csv'), b = pt('#drop');
+  anim(c, [{ transform:'translate(0,0)' }, { transform:`translate(${b.x - a.x}px,${b.y - a.y}px) scale(.8)` }], 1100);
+  cls('#drop', 'over');
+  await moveTo('#drop', 1100);
+  q('#cursor').classList.remove('down');
+  cls('#drop', 'over', false); cls('#csv', 'in', false);
+  if (!clock.ff) c.getAnimations().forEach(x => x.cancel());
+  await wait(300);
+  for (const n of [1, 2, 3]){ cls('#q' + n, 'in'); await wait(280); }
+  ping('#f-input'); ping('#f-tasks');
+  log('Added 3 creators.');
+  await wait(800);
+  say('Each row becomes a Pending creator. Duplicate channels are skipped and broken rows are listed with their line number.');
+  await wait(2400);
+  say('Nothing runs until you choose. Select the creators to run. Assign profile can pin a creator to one profile, for example the account that is signed in to LinkedIn.');
+  await click('#qall');
+  cls('#qall', 'on'); for (const n of [1, 2, 3]){ cls('#qb' + n, 'on'); }
+  text('#qsel', '3 selected'); q('#b-start').setAttribute('aria-disabled', 'false');
+  await wait(2600);
+}},
+
+{ t:'YouTube: read the channel', run: async () => {
+  say('Run Discovery shares the selected creators among the free profiles. It runs only as many at once as DISCOVERY_CONCURRENCY, your CPU and free memory allow. Here that is one, so outreach-1 takes all three.', 'core/discovery_pool.py, start()');
+  await click('#b-start');
+  for (const n of [1, 2, 3]){ text(`#q${n}p`, 'outreach-1'); await wait(180); }
+  ping('#f-tasks');
+  await wait(900);
+  say('The idle session-check browser is closed first. Then a worker for outreach-1 opens its own Chrome on that profile and goes through its creators one at a time.', 'core/runner.py, _run()');
+  lane('busy'); pstat(1, 'Busy', 'run'); ping('#f-runs');
+  log('Run started: 3 task(s)');
+  qstat(1, 'Running', 'run'); srcs(1, 'run'); current('Lena Bakes', 'youtube: open_channel');
+  log('Lena Bakes: started (attempt 1)');
+  await wait(700);
+  channel({ name:'Lena Bakes', meta:'@lenabakes, 214K subscribers, 380 videos', color:'#C46A5A', ban:'',
+    desc:'Small-batch baking, every Sunday. Sourdough, laminated doughs and the bakes that went wrong.<br><span class="mark" id="mk1">Collabs: hello [at] lena-bakes (dot) example</span>',
+    links:[['Website','lena-bakes.example'], ['Instagram','instagram.com/lenabakes']], view:true });
+  tabs(['Lena Bakes, YouTube'], 0); page('ytch', 'youtube.com/@lenabakes/about?hl=en');
+  front('#w-chrome');
+  await wait(300);
+  say('Before every YouTube action it waits a random 3 to 5 seconds, so the browsing pace looks like a person, not a script.', 'discovery/youtube.py, _pace()');
+  await pace('opening the channel', 3.8, 1600);
+  log('Step started: youtube / open_about'); text('#cur-step', 'youtube: open_about');
+  cls('#about', 'in');
+  await wait(900);
+  await pace('reading the About panel', 4.2, 1300);
+  text('#cur-step', 'youtube: extract_about');
+  say('It reads the description. Emails written to dodge scrapers, like "hello [at] … (dot) example", are rebuilt into real addresses.', 'discovery/youtube.py, extract_emails()');
+  cls('#scan', 'go'); await wait(1400); cls('#scan', 'go', false);
+  cls('#mk1', 'hl');
+  await moveTo('#mk1', 700, 60, 0);
+  await wait(500);
+  await fly('#mk1', '#f-results', 'hello@lena-bakes.example');
+  found(); ping('#f-results'); log('Lena Bakes: description email hello@lena-bakes.example', 'ok');
+  await wait(500);
+  say('The links the channel lists are saved as evidence. If YouTube gives nothing, the search and LinkedIn steps start from them.');
+  cls('#ab-links', 'hl'); appear('#f-evidence');
+  await wait(2400);
+}},
+
+{ t:'Reveal the hidden business email', run: async () => {
+  say('Many channels hide a business email behind "View email address". Revealing it needs a signed-in account and a CAPTCHA, and YouTube caps reveals per day.', 'discovery/youtube.py, _business_email()');
+  text('#cur-step', 'youtube: business_email');
+  await pace('clicking View email address', 3.4, 1200);
+  await click('#ab-view');
+  text('#rv-n', '1'); show('#rc');
+  log('CAPTCHA: clicking the checkbox automatically');
+  await wait(600);
+  await click('#rc-box');
+  cls('#rc-box', 'spin');
+  await wait(1100);
+  html('#rc-grid', TILES.map(t => `<div class="tile">${t}</div>`).join('') + '<div class="flash" id="flash"></div>');
+  cls('#rc-pop', 'in');
+  say('Google answers with an image challenge. The worker screenshots the grid and its instructions, and saves both.', 'discovery/recaptcha.py, capture_image_challenge()');
+  await wait(1100);
+  cls('#flash', 'go'); appear('#f-cap');
+  log('CAPTCHA: screenshot saved to data/captcha/youtube/');
+  await wait(900);
+  say('The screenshot goes to your own vision model with the prompt. It replies with the tile numbers to click.', 'core/glm_solver.py');
+  open('#w-model');
+  await wait(1900);
+  html('#md-resp', '<b>2, 4, 9</b><small>1.8 s</small>'); appear('#f-model');
+  log('GLM: tiles 2, 4, 9 (1.8 s)');
+  await wait(1200);
+  close('#w-model');
+  const tiles = $$('#rc-grid .tile');
+  for (const i of [1, 3, 8]){ await click(tiles[i] ? `#rc-grid .tile:nth-child(${i + 1})` : '#rc-grid', 480); tiles[i].classList.add('sel'); await wait(250); }
+  await click('#rc-verify', 500);
+  cls('#rc-pop', 'in', false); q('#rc-box').className = 'rc-box ok';
+  show('#ab-submit');
+  await wait(600);
+  await click('#ab-submit', 600);
+  log('CAPTCHA: submitted automatically; waiting for the business email');
+  await wait(700);
+  show('#ab-view', false); show('#rc', false); show('#ab-submit', false);
+  text('#ab-email', 'business@lena-bakes.example'); show('#ab-email');
+  await fly('#ab-email', '#f-results', 'business@lena-bakes.example');
+  found(); ping('#f-results'); log('Business email: revealed (business@lena-bakes.example)', 'ok');
+  await wait(500);
+  say('Both addresses came from the channel itself, so they count as confirmed. With "stop when found" on, the remaining methods are skipped for this creator.', 'core/runner.py, _run_methods()');
+  log('Lena Bakes: confirmed email already found, skipping direct_search');
+  await wait(400);
+  log('Lena Bakes: confirmed email already found, skipping linkedin');
+  qstat(1, 'Completed', 'done'); srcs(1, 'done', 'skip', 'skip'); ping('#f-tasks');
+  log('Lena Bakes: completed, 2 email(s)', 'ok');
+  await wait(2600);
+}},
+
+{ t:'Search the creator\'s website', run: async () => {
+  say('Between creators it pauses for 5 seconds. Then the next one: Orbit Garage lists no email on YouTube at all.', 'config.py, DELAY_BETWEEN_TASKS_SEC');
+  front('#w-dash'); current('Orbit Garage', 'waiting between creators');
+  await wait(1400);
+  qstat(2, 'Running', 'run'); srcs(2, 'run'); log('Orbit Garage: started (attempt 1)');
+  channel({ name:'Orbit Garage', meta:'@orbitgarage, 88K subscribers, 142 videos', color:'#2C3F7A', ban:'og',
+    desc:'Two people, one workshop, a lot of old motorbikes. New builds every week.',
+    links:[['Website','orbitgarage.example'], ['LinkedIn','linkedin.com/in/sam-ortiz-garage']], view:false });
+  tabs(['Orbit Garage, YouTube'], 0); page('ytch', 'youtube.com/@orbitgarage/about?hl=en');
+  front('#w-chrome'); text('#cur-step', 'youtube: extract_about');
+  await wait(300); cls('#about', 'in');
+  await wait(1200);
+  log('Business email: not_listed');
+  log('Orbit Garage: youtube found 0 email(s)');
+  srcs(2, 'done', 'run');
+  await wait(800);
+  say('Direct search starts with the websites the channel links to, then searches the web for the creator\'s name.', 'discovery/direct_search.py, discover()');
+  text('#cur-step', 'direct_search: web_search');
+  tabs(['"Orbit Garage" youtube contact email, Google'], 0); page('gs', 'google.com/search');
+  text('#gs-q', '');
+  await type('#gs-q', '"Orbit Garage" youtube contact email', 30);
+  await wait(700);
+  cls('#gs-1', 'pick');
+  await wait(900);
+  text('#cur-step', 'direct_search: visit_pages');
+  tabs(['Orbit Garage'], 0); page('site', 'orbitgarage.example'); show('#site-hero'); show('#site-cpage', false); cls('#nomail', 'in', false);
+  await wait(500);
+  cls('#scan', 'go'); await wait(1400); cls('#scan', 'go', false);
+  say('On each site it follows links that look like Contact or About pages, reading at most 8 pages for one creator.');
+  q('#site-contact').classList.add('hl');
+  await click('#site-contact', 700);
+  q('#site-contact').classList.remove('hl');
+  text('#omni', 'orbitgarage.example/contact'); show('#site-hero', false); show('#site-cpage');
+  await wait(500);
+  cls('#scan', 'go'); await wait(1400); cls('#scan', 'go', false);
+  cls('#nomail', 'in'); ping('#f-evidence');
+  log('Orbit Garage: direct_search found 0 email(s)');
+  srcs(2, 'done', 'done', 'run');
+  await wait(1400);
+  say('If a search fails or a page won\'t open, the creator ends as Partially Completed and appears under Needs review. There you can save an email you found yourself, or mark that source "Checked, no email".', 'core/task_manager.py, resolve_source()');
+  await wait(3200);
+}},
+
+{ t:'LinkedIn needs a person', run: async () => {
+  say('Next it tries LinkedIn, starting from the profile link on the channel. LinkedIn shows a sign-in wall instead of the profile.', 'discovery/linkedin.py, discover()');
+  text('#cur-step', 'linkedin: open_profile');
+  await pace('opening the LinkedIn profile', 4.4, 1300);
+  tabs(['LinkedIn'], 0); page('liwall', 'linkedin.com/authwall?trk=sam-ortiz-garage');
+  text('#li-n', '1');
+  await wait(1500);
+  lane('paused'); show('#needs'); qstat(2, 'Pending', 'pause');
+  log('Needs you: LinkedIn wants you to sign in. Sign in in the browser (or in the setup browser).', 'warn');
+  front('#w-dash');
+  say('Some pages only a person can clear. The run pauses, the console says exactly what is wrong, and the worker keeps checking the page every second.', 'core/runner.py, _intervene()');
+  await moveTo('#needs-t', 900);
+  await wait(2600);
+  say('You sign in right there in the automation window.');
+  front('#w-chrome');
+  await wait(400);
+  await click('#li-email'); cls('#li-email', 'focus');
+  await type('#li-email', 'you@studio.example', 40);
+  cls('#li-email', 'focus', false);
+  await click('#li-pass', 400); cls('#li-pass', 'focus');
+  await type('#li-pass', '••••••••••', 50);
+  cls('#li-pass', 'focus', false);
+  await click('#li-go');
+  page('liprof', 'linkedin.com/in/sam-ortiz-garage');
+  await wait(700);
+  say('As soon as the wall is gone the run carries on by itself. You don\'t need to press Continue.');
+  front('#w-dash');
+  show('#needs', false); lane('busy'); qstat(2, 'Running', 'run');
+  log('Intervention ended: resolved', 'ok');
+  await wait(2400);
+}},
+
+{ t:'Reveal with ContactOut and SalesQL', run: async () => {
+  say('The worker checks ContactOut and SalesQL automatically. Clicking Reveal may use credits from the extension account.', 'discovery/linkedin.py, _automatic_extensions()');
+  front('#w-chrome');
+  text('#cur-step', 'linkedin: open_contactout');
+  log('LinkedIn: checking ContactOut');
+  await click('#co-launch');
+  cls('#co-panel', 'in');
+  await wait(900);
+  say('The worker clicks Reveal in ContactOut and collects the address as soon as it appears.');
+  await click('#co-btn');
+  text('#co-btn', '…'); await wait(900);
+  q('#co-mail').className = ''; text('#co-mail', 'sam@orbitgarage.example'); text('#co-btn', 'Shown'); text('#co-cred', '1 credit used.');
+  await wait(400);
+  await fly('#co-mail', '#f-results', 'sam@orbitgarage.example');
+  found(); ping('#f-results');
+  text('#cur-step', 'linkedin: open_salesql');
+  log('LinkedIn: checking SalesQL');
+  cls('#co-panel', 'in', false);
+  await click('#sq-launch');
+  cls('#sq-panel', 'in');
+  say('SalesQL already has the same address. The worker saves it once with ContactOut as the source.');
+  ping('#sq-row');
+  await wait(1800);
+  front('#w-dash');
+  log('Orbit Garage: linkedin found 1 email(s)', 'ok');
+  srcs(2, undefined, undefined, 'done'); qstat(2, 'Completed', 'done');
+  log('Orbit Garage: completed, 1 email(s)', 'ok');
+  await wait(900);
+  say('The third creator, Paper Trail Studio, has an email right in its description, so it finishes in one step and the other sources are skipped.');
+  current('Paper Trail Studio', 'youtube: extract_about'); qstat(3, 'Running', 'run'); srcs(3, 'run');
+  log('Paper Trail Studio: started (attempt 1)');
+  await wait(1200);
+  await fly('#q3s', '#f-results', 'info@papertrail.example', 900);
+  found(); ping('#f-results'); qstat(3, 'Completed', 'done'); srcs(3, 'done', 'skip', 'skip');
+  log('Paper Trail Studio: completed, 1 email(s)', 'ok');
+  await wait(500);
+  log('Run finished: 3 task(s) processed', 'ok'); ping('#f-runs'); ping('#f-events'); ping('#f-timings');
+  say('With its creators done, the worker closes its Chrome and outreach-1 is free again. Every step and how long it took is in Activity & timing.', 'core/discovery_pool.py, _schedule()');
+  lane('offline'); pstat(1, 'Available'); current('No run in progress', 'Select creators, then Run Discovery');
+  await wait(2600);
+}},
+
+{ t:'Check and select the addresses', run: async () => {
+  say('On the Outreach page, bring the discovered addresses over with Import discovered emails.', 'verification/email_verifier.py, import_from_results()');
+  front('#w-dash');
+  await click('#dt-emails'); view('emails');
+  await wait(500);
+  await click('#b-import');
+  for (const n of [1, 2, 3, 4]){ cls('#e' + n, 'in'); await wait(220); }
+  ping('#f-emails');
+  await wait(600);
+  say('Free checks run before anything is sent: is the address well formed, does the domain accept mail, and is it a role address like info@ or hello@? Nothing is sent to test it.');
+  for (const n of [1, 2, 3, 4]){
+    const chips = $$(`#e${n} .chk i`);
+    chips[0].className = 'ok'; await wait(200);
+    chips[1].className = 'ok'; await wait(200);
+    if (chips[2]) chips[2].className = 'flag';
+    await wait(150);
+  }
+  await wait(1000);
+  say('Only the rows you select are sent. The generic hello@ address stays unselected in this example.');
+  for (const n of [2, 3, 4]){ await click('#a' + n, 520); cls('#a' + n, 'on'); await wait(200); }
+  text('#b-send', 'Send 3 emails');
+  await wait(2200);
+}},
+
+{ t:'Send through your Gmail', run: async () => {
+  say('Connect Gmail once. Google\'s consent screen opens in your normal browser, and the token it returns is saved in the secrets folder, never in a CSV.', 'verification/gmail_monitor.py, connect()');
+  await click('#gm');
+  open('#w-oauth');
+  await wait(1400);
+  await click('#oa-allow');
+  close('#w-oauth'); appear('#f-token');
+  q('#gm').classList.add('on'); text('#gm', 'Gmail connected');
+  await wait(1000);
+  say('The ready-made message is filled in per recipient: {first_name|there} becomes the first word of the creator\'s name, or "there" when it has no name. {name|your channel} works the same way in the subject.', 'verification/gmail_monitor.py, _render()');
+  await moveTo('#fn', 700);
+  cls('#fn', 'hl'); text('#fn', 'Lena'); await wait(900); text('#fn', 'Orbit'); await wait(900); text('#fn', 'Paper'); await wait(900); text('#fn', '{first_name|there}');
+  await click('#b-send');
+  cls('#confirm', 'in');
+  await wait(1300);
+  await click('#c-send');
+  cls('#confirm', 'in', false);
+  say('Messages leave your own mailbox one at a time, 30 seconds apart, and never past today\'s limit.', 'verification/gmail_monitor.py, Outbox');
+  const out = { x:1300, y:120 };
+  for (const [i, n] of [2, 3, 4].entries()){
+    text('#d' + n, 'Sending'); q('#d' + n).className = 'dlv wait';
+    await fly('#d' + n, out, null, 900);
+    text('#d' + n, 'Sent, no bounce yet'); q('#d' + n).className = 'dlv sent'; ping('#f-emails');
+    text('#m-n', `${i + 1} of 50`); q('#m-bar').style.width = `${(i + 1) * 2}%`;
+    if (i < 2){
+      show('#m-next');
+      for (let s = 30; s > 0; s -= 6){ text('#m-next-t', `Next email in ${s} s`); await wait(220); }
+      show('#m-next', false);
+    }
+  }
+  await wait(1000);
+  say('While the page is open it checks Gmail for bounce notices every minute for 15 minutes after sending, then every 5 minutes. Check bounces runs it right away.', 'verification/gmail_monitor.py, check_bounces()');
+  await click('#b-bounce');
+  await wait(700);
+  text('#d4', 'Bounced: address invalid'); q('#d4').className = 'dlv bounce';
+  await wait(600);
+  say('A bounce marks the address so you don\'t write to it again. A refusal for policy reasons shows as Rejected, and a temporary failure as Delayed.');
+  await wait(2600);
+}},
+
+{ t:'The whole run', run: async () => {
+  say('That is the whole loop: profiles signed in, sources chosen, selected creators shared across profiles, you stepping in where a person is needed, and Gmail sending to the recipients you selected.');
+  q('#cursor').classList.remove('in');
+  cls('#endcard', 'in');
+  await wait(6000);
+}},
+];
+
+/* ---------------- captions, rail, scrubber ---------------- */
+const capN = document.getElementById('cap-n'), capT = document.getElementById('cap-t'), capP = document.getElementById('cap-p'), capC = document.getElementById('cap-c');
+function capSay(t, code){
+  if (clock.ff){ capP.textContent = t; return; }
+  capP.classList.add('swap');
+  setTimeout(() => { capP.textContent = t; capP.classList.remove('swap'); }, 180);
+  if (code){ capC.textContent = 'In the code: ' + code; capC.hidden = false; }
+  else if (code === undefined) {}
+}
+const stopsEl = document.getElementById('stops'), scrubEl = document.getElementById('scrub');
+CH.forEach((c, i) => {
+  const li = document.createElement('li');
+  li.innerHTML = `<button type="button"><b>${i + 1}</b><span></span></button>`;
+  li.querySelector('span').textContent = c.t;
+  li.querySelector('button').addEventListener('click', () => seek(i, true));
+  stopsEl.appendChild(li);
+  const sb = document.createElement('button');
+  sb.type = 'button'; sb.setAttribute('aria-label', `Chapter ${i + 1}: ${c.t}`); sb.innerHTML = '<i></i>';
+  sb.addEventListener('click', () => seek(i, true));
+  scrubEl.appendChild(sb);
+});
+let chapter = 0;
+function paintRail(){
+  [...stopsEl.children].forEach((li, i) => { li.classList.toggle('done', i < chapter); li.classList.toggle('now', i === chapter); });
+  capN.textContent = `Chapter ${chapter + 1} of ${CH.length}`;
+  capT.textContent = CH[chapter].t;
+}
+function paintProgress(){
+  [...scrubEl.children].forEach((b, i) => {
+    const w = i < chapter ? 100 : i > chapter ? 0 : Math.min(100, chElapsed / (CH[i].dur || 1) * 100);
+    b.firstChild.style.width = w + '%';
+  });
+}
+
+/* ---------------- playback ---------------- */
+function reset(){
+  abortAll();
+  stage.innerHTML = tpl.innerHTML;
+  zTop = 10; cur = { x:760, y:420 }; results = 0; t0 = 9*3600 + 30*60;
+  capC.hidden = true;
+}
+async function runFrom(i){
+  const g = clock.gen;
+  try {
+    for (let n = i; n < CH.length; n++){
+      chapter = n; chElapsed = 0; capC.hidden = true; paintRail(); paintProgress();
+      await CH[n].run();
+      if (g !== clock.gen) return;
+    }
+    chElapsed = CH[CH.length - 1].dur; paintProgress();
+    setPlaying(false);
+  } catch (e){ if (!(e instanceof Abort)) console.error(e); }
+}
+async function seek(i, play){
+  reset();
+  const g = clock.gen;
+  stage.classList.add('ff'); clock.ff = true;
+  try { for (let n = 0; n < i; n++) await CH[n].run(); } catch(e){ console.error(e); }
+  clock.ff = false;
+  if (g !== clock.gen) return;
+  void stage.offsetWidth; stage.classList.remove('ff');
+  if (play !== undefined) setPlaying(play);
+  runFrom(i);
+}
+function setPlaying(p){
+  clock.playing = p;
+  stage.classList.toggle('paused', !p);
+  clock.anims.forEach(a => p ? a.play() : a.pause());
+  document.getElementById('i-play').hidden = p;
+  document.getElementById('i-pause').hidden = !p;
+  document.getElementById('c-play').setAttribute('aria-label', p ? 'Pause' : 'Play');
+  last = performance.now();
+}
+document.getElementById('c-play').addEventListener('click', () => {
+  if (!clock.playing && chapter === CH.length - 1 && chElapsed >= (CH[chapter].dur || 0)) { seek(0, true); return; }
+  setPlaying(!clock.playing);
+});
+document.getElementById('c-prev').addEventListener('click', () => seek(Math.max(0, chElapsed > 1500 ? chapter : chapter - 1), clock.playing));
+document.getElementById('c-next').addEventListener('click', () => seek(Math.min(CH.length - 1, chapter + 1), clock.playing));
+document.querySelectorAll('.speed button').forEach(b => b.addEventListener('click', () => {
+  clock.speed = +b.dataset.s;
+  document.querySelectorAll('.speed button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  clock.anims.forEach(a => a.playbackRate = clock.speed);
+}));
+document.addEventListener('keydown', e => {
+  if (e.target.closest('button') && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.key === ' '){ e.preventDefault(); document.getElementById('c-play').click(); }
+  else if (e.key === 'ArrowRight') document.getElementById('c-next').click();
+  else if (e.key === 'ArrowLeft') document.getElementById('c-prev').click();
+});
+
+/* measure each chapter's length with a silent fast-forward, then start */
+async function init(){
+  fit();
+  reset();
+  stage.classList.add('ff'); clock.ff = true;
+  for (const c of CH){ clock.count = 0; try { await c.run(); } catch(e){ console.error(e); } c.dur = clock.count; }
+  clock.ff = false;
+  [...scrubEl.children].forEach((b, i) => b.style.setProperty('--w', CH[i].dur));
+  const params = new URLSearchParams(location.search);
+  const start = Math.max(0, Math.min(CH.length - 1, (+params.get('ch') || 1) - 1));
+  const at = +params.get('at') || 0;
+  await seek(start, !reduced);
+  if (at){
+    setPlaying(true);
+    const iv = setInterval(() => { if (chElapsed >= at){ setPlaying(false); clearInterval(iv); } }, 16);
+  }
+  if (reduced) capSay('Press play to start the replay. Each chapter can also be opened from the route on the right.');
+}
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(init, init);
+})();
+</script>
+</body>
+</html>

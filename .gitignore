@@ -1,0 +1,19 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets
+.env
+.env-*
+
+# Browser profiles hold cookies and logins - never commit
+profiles/
+
+# Local contact data
+data/
+
+# Gmail OAuth client + token
+secrets/
+
+tests/

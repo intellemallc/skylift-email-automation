@@ -1,0 +1,320 @@
+<div id="automation-review">
+  <style>
+    #automation-review { color-scheme: light dark; --af-bg:light-dark(#f3f5f8,#0c131e); --af-paper:light-dark(#ffffff,#141e2c); --af-ink:light-dark(#18222e,#e7edf6); --af-muted:light-dark(#526174,#a7b5c8); --af-line:light-dark(#d9e0e9,#344153); --af-blue:light-dark(#2159ce,#8aafff); --af-teal:light-dark(#0a7769,#67d8c4); --af-amber:light-dark(#885200,#ffc276); --af-soft:light-dark(#eaf0ff,#202f4b); --af-green:light-dark(#17673d,#88ddb0); background:var(--af-bg); color:var(--af-ink); font:14px/1.5 'Segoe UI',Inter,system-ui,sans-serif; padding:24px; border-radius:16px; }
+    #automation-review * { box-sizing:border-box; }
+    #automation-review h1,#automation-review h2,#automation-review h3,#automation-review p { margin:0; }
+    #automation-review h1 { font-size:25px; line-height:1.25; letter-spacing:-.5px; font-weight:650; }
+    #automation-review h2 { font-size:18px; font-weight:600; }
+    #automation-review h3 { font-size:14px; font-weight:600; }
+    #automation-review button,#automation-review select { font:inherit; }
+    #automation-review button { cursor:pointer; }
+    #automation-review .af-button { background:var(--af-paper); border:1px solid var(--af-line); color:var(--af-ink); padding:8px 13px; border-radius:7px; min-height:38px; }
+    #automation-review .af-button[aria-pressed="true"] { border-color:var(--af-blue); background:var(--af-soft); color:var(--af-blue); }
+    #automation-review .af-primary { background:var(--af-blue); color:light-dark(#fff,#0c131e); border-color:var(--af-blue); }
+    #automation-review button:disabled { opacity:.45; cursor:default; }
+    #automation-review :focus-visible { outline:3px solid var(--af-teal); outline-offset:3px; }
+    #automation-review .af-header,#automation-review .af-row,#automation-review .af-controls { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+    #automation-review .af-header { justify-content:space-between; margin-bottom:18px; padding-right:82px; }
+    #automation-review .af-sub { color:var(--af-muted); font-size:12px; }
+    #automation-review .af-title { display:grid; gap:5px; }
+    #automation-review .af-pill { color:var(--af-teal); border:1px solid var(--af-line); padding:4px 9px; border-radius:20px; font-size:12px; white-space:nowrap; }
+    #automation-review .af-controls { justify-content:space-between; border-top:1px solid var(--af-line); padding-top:15px; }
+    #automation-review .af-segment { display:flex; gap:6px; flex-wrap:wrap; }
+    #automation-review .af-tabs { display:flex; flex-wrap:wrap; gap:18px; border-bottom:1px solid var(--af-line); margin:18px 0; }
+    #automation-review .af-tab { border:0; border-bottom:3px solid transparent; background:transparent; color:var(--af-muted); padding:10px 0; }
+    #automation-review .af-tab[aria-selected="true"] { color:var(--af-blue); border-bottom-color:var(--af-blue); font-weight:600; }
+    #automation-review .af-select { background:var(--af-paper); color:var(--af-ink); border:1px solid var(--af-line); border-radius:7px; padding:8px; max-width:100%; min-width:0; }
+    #automation-review .af-toolbar { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+    #automation-review .af-phase-nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:18px; }
+    #automation-review .af-phase-nav .af-button { font-size:12px; padding:6px 10px; min-height:34px; }
+    #automation-review .af-layout { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(230px,1fr); gap:18px; align-items:start; }
+    #automation-review .af-map { position:relative; display:grid; gap:22px; min-width:0; padding:2px; }
+    #automation-review .af-wires { position:absolute; width:100%; height:100%; inset:0; pointer-events:none; overflow:visible; z-index:2; }
+    #automation-review .af-wire { fill:none; stroke:var(--af-blue); stroke-width:2; stroke-dasharray:5 6; opacity:.8; animation:af-travel 1s linear infinite; }
+    #automation-review[data-playing="false"] .af-wire { animation-play-state:paused; }
+    @keyframes af-travel { to { stroke-dashoffset:-22; } }
+    #automation-review .af-zone { background:var(--af-paper); border:1px solid var(--af-line); border-radius:10px; padding:16px; position:relative; }
+    #automation-review .af-zone-head { display:flex; gap:8px; justify-content:space-between; align-items:start; margin-bottom:13px; }
+    #automation-review .af-location { font-size:11px; color:var(--af-muted); text-align:right; }
+    #automation-review .af-node-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+    #automation-review .af-device-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 12px; }
+    #automation-review .af-node { background:var(--af-bg); border:1px solid var(--af-line); border-radius:7px; padding:11px; min-height:99px; position:relative; z-index:3; transition:background .25s,border-color .25s; }
+    #automation-review .af-node.af-active { border-color:var(--af-blue); box-shadow:inset 3px 0 var(--af-blue); background:var(--af-soft); }
+    #automation-review .af-node small { display:block; margin-top:5px; color:var(--af-muted); font-size:11px; line-height:1.5; }
+    #automation-review .af-node .af-signal { display:block; color:var(--af-teal); font-size:11px; margin-top:7px; font-weight:600; }
+    #automation-review .af-mini-window { height:24px; display:flex; gap:4px; border:1px solid var(--af-line); border-radius:3px; margin-bottom:7px; align-items:start; padding:4px; background:var(--af-paper); }
+    #automation-review .af-mini-window i { width:4px; height:4px; border-radius:50%; background:var(--af-muted); }
+    #automation-review .af-device-note { font-size:11px; color:var(--af-muted); margin-top:12px; }
+    #automation-review .af-link-label { font-size:11px; color:var(--af-blue); text-align:center; position:relative; z-index:3; background:var(--af-bg); padding:0 10px; justify-self:center; margin:-16px 0; }
+    #automation-review .af-detail { background:var(--af-paper); border:1px solid var(--af-line); border-radius:10px; overflow:hidden; }
+    #automation-review .af-detail-heading { background:var(--af-soft); padding:18px; display:grid; gap:8px; }
+    #automation-review .af-kicker { color:var(--af-blue); font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:600; }
+    #automation-review .af-detail-content { padding:18px; display:grid; gap:16px; }
+    #automation-review .af-detail-content section { display:grid; gap:5px; }
+    #automation-review .af-detail-content p { font-size:13px; }
+    #automation-review .af-status { color:var(--af-teal); font-size:12px; font-weight:600; }
+    #automation-review .af-evidence { background:var(--af-bg); border-radius:5px; padding:10px; font:11px/1.7 ui-monospace,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+    #automation-review .af-next { border-top:1px solid var(--af-line); padding-top:12px; }
+    #automation-review .af-progress { height:4px; background:var(--af-line); margin:18px 0 10px; border-radius:4px; overflow:hidden; }
+    #automation-review .af-progress-fill { height:100%; width:5%; background:var(--af-blue); transition:width .4s; }
+    #automation-review .af-steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin-top:12px; }
+    #automation-review .af-step { background:transparent; text-align:left; display:flex; align-items:start; gap:7px; padding:9px; color:var(--af-muted); border:1px solid var(--af-line); border-radius:6px; font-size:12px; min-width:0; }
+    #automation-review .af-step b { color:var(--af-muted); font:11px ui-monospace,monospace; padding-top:3px; min-width:18px; }
+    #automation-review .af-step[aria-current="step"] { color:var(--af-blue); background:var(--af-soft); border-color:var(--af-blue); }
+    #automation-review .af-step.af-done { color:var(--af-green); }
+    #automation-review .af-overview { margin-top:18px; padding:15px 0 0; border-top:1px solid var(--af-line); }
+    #automation-review .af-overview p { font-size:12px; color:var(--af-muted); }
+    #automation-review .af-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin:18px 0; }
+    #automation-review .af-stat { border-bottom:2px solid var(--af-line); padding:0 0 12px; }
+    #automation-review .af-stat strong { display:block; font-size:20px; color:var(--af-blue); margin-top:5px; }
+    #automation-review .af-dashboard-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    #automation-review .af-panel { background:var(--af-paper); border:1px solid var(--af-line); padding:18px; border-radius:9px; min-width:0; }
+    #automation-review .af-panel h3 { margin-bottom:12px; }
+    #automation-review .af-facts { margin:0; display:grid; gap:10px; font-size:12px; }
+    #automation-review .af-facts div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; border-bottom:1px solid var(--af-line); padding-bottom:8px; }
+    #automation-review dt { color:var(--af-muted); } #automation-review dd { margin:0; }
+    #automation-review .af-log { padding:0; margin:0; list-style:none; font:11px/1.6 ui-monospace,Consolas,monospace; }
+    #automation-review .af-log li { padding:6px 0; display:grid; grid-template-columns:44px 1fr; gap:8px; border-bottom:1px solid var(--af-line); }
+    #automation-review .af-log time { color:var(--af-muted); }
+    #automation-review .af-log li:last-child { color:var(--af-teal); }
+    #automation-review .af-artifacts { display:flex; flex-wrap:wrap; gap:7px; margin-top:12px; }
+    #automation-review .af-artifacts span { border:1px solid var(--af-line); border-radius:4px; padding:4px 7px; font-size:11px; }
+    #automation-review .af-grid-demo { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; width:135px; margin:12px 0; }
+    #automation-review .af-grid-demo span { aspect-ratio:1; background:var(--af-bg); border:1px solid var(--af-line); display:grid; place-items:center; font-size:12px; }
+    #automation-review .af-grid-demo span.af-chosen { background:var(--af-soft); color:var(--af-blue); border:2px solid var(--af-blue); }
+    #automation-review .af-table { width:100%; border-collapse:collapse; font-size:12px; table-layout:fixed; }
+    #automation-review .af-table th,#automation-review .af-table td { padding:10px 6px; text-align:left; vertical-align:top; border-bottom:1px solid var(--af-line); overflow-wrap:anywhere; }
+    #automation-review .af-table th { color:var(--af-muted); font-weight:500; }
+    #automation-review .af-tree { font:12px/1.9 ui-monospace,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+    #automation-review .af-build { display:grid; gap:10px; margin-top:16px; }
+    #automation-review .af-build div { display:grid; grid-template-columns:80px 1fr; gap:10px; font-size:12px; padding-bottom:10px; border-bottom:1px solid var(--af-line); }
+    #automation-review .af-build strong { color:var(--af-blue); }
+    #automation-review .af-footer { margin-top:18px; color:var(--af-muted); font-size:11px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    #automation-review [hidden] { display:none!important; }
+    @media (max-width:750px) { #automation-review .af-layout,#automation-review .af-dashboard-grid { grid-template-columns:1fr; } #automation-review .af-detail-content { grid-template-columns:1fr 1fr; } #automation-review .af-detail-content .af-evidence,#automation-review .af-next { grid-column:1/-1; } #automation-review .af-header { padding-right:0; } }
+    @media (max-width:480px) { #automation-review { padding:14px; } #automation-review h1 { font-size:21px; } #automation-review .af-node-grid { grid-template-columns:1fr; } #automation-review .af-device-grid { grid-template-columns:1fr 1fr; } #automation-review .af-node { padding:9px; } #automation-review .af-steps { grid-template-columns:1fr 1fr; } #automation-review .af-detail-content { grid-template-columns:1fr; } #automation-review .af-stats { grid-template-columns:1fr; gap:10px; } #automation-review .af-zone { padding:12px; } }
+    @media (prefers-reduced-motion:reduce) { #automation-review * { animation:none!important; transition:none!important; } }
+  </style>
+  <header class="af-header">
+    <div class="af-title"><h1>One dashboard. The complete journey.</h1><p class="af-sub">Installation → profiles → discovery → review → delivery</p></div>
+    <span class="af-pill">Proposed flow · interactive simulation</span>
+  </header>
+  <div class="af-controls">
+    <div class="af-row"><span class="af-sub">Deployment</span><div class="af-segment" aria-label="Deployment option"><button class="af-button" data-mode="hybrid" aria-pressed="true">Hybrid</button><button class="af-button" data-mode="local" aria-pressed="false">Everything local</button></div></div>
+    <span class="af-sub" id="af-placement">Private backend online · execution on client laptop</span>
+  </div>
+  <nav class="af-tabs" aria-label="Review views" role="tablist">
+    <button class="af-tab" role="tab" id="af-flow-tab" aria-selected="true" aria-controls="af-flow" data-view="flow">Animated walkthrough</button>
+    <button class="af-tab" role="tab" id="af-dashboard-tab" aria-selected="false" aria-controls="af-dashboard" data-view="dashboard">Dashboard visibility</button>
+    <button class="af-tab" role="tab" id="af-deploy-tab" aria-selected="false" aria-controls="af-deploy" data-view="deploy">Deployment &amp; structure</button>
+  </nav>
+  <section id="af-flow" role="tabpanel" aria-labelledby="af-flow-tab">
+    <div class="af-toolbar"><div class="af-row"><button id="af-prev" class="af-button" aria-label="Previous step">←</button><button id="af-play" class="af-button af-primary">Play walkthrough</button><button id="af-next" class="af-button" aria-label="Next step">→</button><span class="af-sub" id="af-position">Step 1 of 20</span></div>
+      <label class="af-row af-sub">Scenario <select id="af-scenario" class="af-select"><option value="normal">Normal run</option><option value="model">Model unavailable</option><option value="signin">Session expired</option><option value="offline">Laptop disconnects</option><option value="extension">Extension unavailable</option></select></label>
+    </div>
+    <div class="af-phase-nav" id="af-phases" aria-label="Jump to a phase"></div>
+    <div class="af-layout">
+      <div class="af-map" id="af-map">
+        <svg class="af-wires" id="af-wires" aria-hidden="true"></svg>
+        <section class="af-zone"><div class="af-zone-head"><h3 id="af-control-title">Your hosted application</h3><span class="af-location" id="af-control-location">Your infrastructure</span></div>
+          <div class="af-node-grid">
+            <div class="af-node" data-node="dashboard"><div class="af-mini-window" aria-hidden="true"><i></i><i></i><i></i></div><strong>Central dashboard</strong><small>Setup · profiles · runs<br>Evidence · results · settings</small><span class="af-signal" data-signal="dashboard">Reviewing setup</span></div>
+            <div class="af-node" data-node="backend"><strong>Workflow backend</strong><small>Stage decisions · limits<br>Job assignment · checkpoints</small><span class="af-signal" data-signal="backend">Awaiting setup</span></div>
+            <div class="af-node" data-node="database"><strong>Jobs &amp; results</strong><small id="af-storage-description">Cloud database<br>Devices · events · results</small><span class="af-signal" data-signal="database">No run started</span></div>
+          </div>
+        </section>
+        <div class="af-link-label" id="af-connection">Agent opens an authenticated outbound connection ↕</div>
+        <section class="af-zone"><div class="af-zone-head"><h3>Client laptop</h3><span class="af-location">Browser + local model + private session data</span></div>
+          <div class="af-node-grid af-device-grid">
+            <div class="af-node" data-node="agent"><strong>Installed agent</strong><small>Executes jobs · heartbeat<br>Local journal · device pairing</small><span class="af-signal" data-signal="agent">Install required</span></div>
+            <div class="af-node" data-node="browser"><div class="af-mini-window" aria-hidden="true"><i></i><i></i><i></i></div><strong>Browser &amp; profiles</strong><small>Local sign-in · extensions<br>One worker per profile</small><span class="af-signal" data-signal="browser">Profile not created</span></div>
+            <div class="af-node" data-node="model"><strong>Local LLM API</strong><small>Open-source model<br>Agent calls localhost API</small><span class="af-signal" data-signal="model">Health check pending</span></div>
+            <div class="af-node" data-node="artifacts"><strong>Capture &amp; local storage</strong><small>Screenshot → crop → OCR<br>Request · response · checkpoints</small><span class="af-signal" data-signal="artifacts">Evidence pending</span></div>
+          </div>
+          <p class="af-device-note">Browser cookies and account tokens stay on this device. The laptop must be awake for execution.</p>
+        </section>
+        <section class="af-zone"><div class="af-zone-head"><h3>Connected services</h3><span class="af-location">Internet access required</span></div>
+          <div class="af-node-grid">
+            <div class="af-node" data-node="web"><strong>YouTube &amp; websites</strong><small>Channel → contact links<br>Web search fallback</small><span class="af-signal" data-signal="web">Not started</span></div>
+            <div class="af-node" data-node="extensions"><strong>LinkedIn extensions</strong><small>ContactOut → SalesQL<br>Profile and source evidence</small><span class="af-signal" data-signal="extensions">Setup pending</span></div>
+            <div class="af-node" data-node="gmail"><strong>Gmail connection</strong><small>Approved outreach<br>Send status · bounce tracking</small><span class="af-signal" data-signal="gmail">Connect during setup</span></div>
+          </div>
+        </section>
+      </div>
+      <aside class="af-detail" aria-live="polite">
+        <div class="af-detail-heading"><span class="af-kicker" id="af-stage-phase">Initial setup</span><h2 id="af-stage-title">Install the application</h2><span class="af-status" id="af-stage-state">Ready to review</span></div>
+        <div class="af-detail-content">
+          <section><h3>Client action</h3><p id="af-user-action">Install the signed application on the laptop that will run the browser.</p></section>
+          <section><h3>What runs</h3><p id="af-system-action">The agent starts in the signed-in Windows session and checks its prerequisites.</p></section>
+          <section><h3>Visible in dashboard</h3><p id="af-visible">Installation status, application version and the device connection.</p></section>
+          <pre class="af-evidence" id="af-proof">Device · Client laptop
+State  · Setup required</pre>
+          <section class="af-next"><h3>Next</h3><p id="af-following">Pair the device with the dashboard.</p></section>
+          <button id="af-resolve" class="af-button af-primary" hidden>Resolve and continue</button>
+        </div>
+      </aside>
+    </div>
+    <div class="af-progress" role="progressbar" aria-label="Walkthrough progress" aria-valuemin="0" aria-valuemax="20" aria-valuenow="1" id="af-progress"><div class="af-progress-fill" id="af-progress-fill"></div></div>
+    <div class="af-steps" id="af-steps" aria-label="Complete journey"></div>
+    <div class="af-overview"><p id="af-branch">Discovery follows YouTube → linked websites / web search → LinkedIn. Finding a confirmed contact skips later discovery methods. This walkthrough illustrates the full fallback route.</p></div>
+  </section>
+  <section id="af-dashboard" role="tabpanel" aria-labelledby="af-dashboard-tab" hidden>
+    <div class="af-toolbar"><h2>What the central dashboard exposes</h2><span class="af-sub">Illustrative records · follows the selected walkthrough step</span></div>
+    <div class="af-stats"><div class="af-stat"><span class="af-sub">Device</span><strong id="af-d-device">Setup required</strong></div><div class="af-stat"><span class="af-sub">Profile</span><strong id="af-d-profile">Not created</strong></div><div class="af-stat"><span class="af-sub">Run stage</span><strong id="af-d-stage">Installation</strong></div></div>
+    <div class="af-dashboard-grid">
+      <section class="af-panel"><h3>Run &amp; profile inspection</h3><dl class="af-facts" id="af-inspection"></dl></section>
+      <section class="af-panel"><h3>Execution timeline</h3><ol class="af-log" id="af-log"></ol></section>
+      <section class="af-panel"><h3>Evidence for the selected step</h3><p class="af-sub">Original capture, image crop, OCR text, submitted prompt, model response and timings share one task ID.</p><div class="af-grid-demo" aria-label="Illustrative tile-selection evidence"><span>1</span><span>2</span><span>3</span><span>4</span><span class="af-chosen">5 ✓</span><span class="af-chosen">6 ✓</span><span>7</span><span class="af-chosen">8 ✓</span><span>9</span></div><pre class="af-evidence">Example response · 5, 6, 8
+Tile waits       · random 1–2 seconds
+Verification     · result recorded</pre><div class="af-artifacts"><span>Original PNG</span><span>Grid PNG</span><span>OCR TXT</span><span>Prompt version</span><span>Raw response</span></div></section>
+      <section class="af-panel"><h3>Controls &amp; usage</h3><dl class="af-facts"><div><dt>Run controls</dt><dd>Start · pause at checkpoint · stop</dd></div><div><dt>Recovery</dt><dd>Retry failed stage · resume checkpoint</dd></div><div><dt>Usage</dt><dd>Profile views · extension opens · reveals</dd></div><div><dt>Model</dt><dd>Health · model version · request duration</dd></div><div><dt>Limits</dt><dd>Per-profile caps · daily sending cap</dd></div><div><dt>Audit</dt><dd>Actor · time · command ID · result</dd></div></dl></section>
+    </div>
+  </section>
+  <section id="af-deploy" role="tabpanel" aria-labelledby="af-deploy-tab" hidden>
+    <div class="af-toolbar"><h2>Choose where the product lives</h2><span class="af-pill" id="af-deployment-choice">Reviewing hybrid deployment</span></div>
+    <section class="af-panel"><table class="af-table"><thead><tr><th>Responsibility</th><th>Everything local</th><th>Hybrid</th></tr></thead><tbody>
+      <tr><td>Dashboard + workflow backend</td><td>Packaged on the laptop; localhost dashboard.</td><td>Your hosted domain and private server.</td></tr>
+      <tr><td>Browser, sessions and extensions</td><td>Client laptop.</td><td>Client laptop, operated by the installed agent.</td></tr>
+      <tr><td>Model inference</td><td>Local LLM API.</td><td>Local LLM API, called by the agent.</td></tr>
+      <tr><td>State and evidence</td><td>SQLite journal and local artifacts.</td><td>Cloud job database + local journal; optional evidence uploads.</td></tr>
+      <tr><td>Code visibility</td><td>Distributed binaries and model prompts can be inspected.</td><td>Private server logic stays hosted. Local agent, browser actions and local model prompts remain inspectable.</td></tr>
+      <tr><td>Laptop disconnected or asleep</td><td>Browser execution pauses until the laptop is available.</td><td>Cloud queue persists; local execution resumes after reconnect and reconciliation.</td></tr>
+      <tr><td>Application updates</td><td>Installer updates for local code changes.</td><td>Backend updates centrally; agent updates for browser and integration changes.</td></tr>
+    </tbody></table></section>
+    <div class="af-dashboard-grid" style="margin-top:18px">
+      <section class="af-panel"><h3>Proposed application structure</h3><pre class="af-tree">apps/
+  dashboard/       setup, runs, evidence, results
+  backend/         API, jobs, workflow decisions
+  agent/
+    connection/    pairing and event synchronization
+    executor/      stages and checkpoints
+    browser/       profiles, locks, browser lifecycle
+    adapters/      YouTube, search, LinkedIn, Gmail
+    capture/       screenshots, crop, OCR
+    inference/     local model API
+    storage/       local journal and artifacts
+shared/
+  contracts/       command, event, result schemas
+packaging/         client installer and updater
+tests/             adapters and end-to-end flows</pre></section>
+      <section class="af-panel"><h3>Client data and implementation phases</h3><pre class="af-tree">Application data/
+  profiles/&lt;profile_id&gt;/
+  artifacts/&lt;run_id&gt;/
+  agent.db
+  logs/</pre><div class="af-build"><div><strong>First</strong><span>Unify the existing components behind one local dashboard and durable workflow.</span></div><div><strong>Next</strong><span>Prove profile setup, the complete run, evidence, retries and safe recovery.</span></div><div><strong>Package</strong><span>Ship an installer with model checks, update handling and local data preservation.</span></div><div><strong>Hybrid</strong><span>Host the private backend and dashboard. Pair agents through an authenticated outbound connection.</span></div></div></section>
+    </div>
+  </section>
+  <footer class="af-footer"><span>Review prototype · sample states and records · controls simulate the proposed workflow</span><span>Execution always requires the client laptop</span></footer>
+  <script>
+  (() => {
+    const root = document.getElementById('automation-review');
+    const q = selector => root.querySelector(selector);
+    const all = selector => [...root.querySelectorAll(selector)];
+    const steps = [
+      {title:'Install the application',short:'Install application',phase:'Initial setup',nodes:['dashboard','agent'],route:[['dashboard','agent']],user:'Install the application on the laptop that will run the browser.',system:'Start the agent in the signed-in Windows session. Check browser availability, writable storage and application version.',visible:'Device registration and prerequisite checks.',proof:'device_id · demo-laptop\nagent     · installed\nstate     · setup required'},
+      {title:'Pair the device',short:'Pair device',phase:'Initial setup',nodes:['dashboard','backend','agent'],route:[['dashboard','backend'],['backend','agent']],user:'Sign into the dashboard and approve this laptop for your workspace.',system:'Associate a device identity with the account. Establish the agent’s authenticated outbound connection.',visible:'Connected device, agent version, heartbeat and ownership.',proof:'workspace · client workspace\ndevice    · demo-laptop\nchannel   · authenticated'},
+      {title:'Check the local model',short:'Check local LLM',phase:'Initial setup',nodes:['agent','model','dashboard'],route:[['agent','model']],user:'Choose the local model API endpoint and start or install the model when required.',system:'Confirm that the API responds, the selected model is loaded and image requests are supported.',visible:'Model name, endpoint, health check and a precise setup error if unavailable.',proof:'endpoint · localhost / model API\nchecks   · reachable, loaded, image support\nstate    · ready'},
+      {title:'Create a browser profile',short:'Create profile',phase:'Profile setup',nodes:['dashboard','agent','browser','database'],route:[['dashboard','agent'],['agent','browser']],user:'Click Create profile and give it a recognizable name, such as Creator outreach.',system:'Create a profile record and a separate browser-data folder owned by this device.',visible:'Profile name, device, setup status and folder ownership.',proof:'profile_id · demo-profile\ndevice     · demo-laptop\nfolder     · profiles/demo-profile/\nstate      · setup required'},
+      {title:'Sign into the services',short:'Sign in locally',phase:'Profile setup',nodes:['browser','gmail','dashboard'],route:[['agent','browser']],user:'Open the setup browser. Sign into YouTube and LinkedIn. Connect Gmail if outreach will be used.',system:'Keep sessions in the persistent local profile. Complete any account verification in the browser.',visible:'Session readiness per service. Credentials and account tokens are excluded from the activity log.',proof:'YouTube · session checked\nLinkedIn · session checked\nGmail · connected when enabled'},
+      {title:'Configure the extensions',short:'Set up extensions',phase:'Profile setup',nodes:['browser','extensions'],route:[['browser','extensions']],user:'Install ContactOut and SalesQL in this profile, sign in and verify their panels load.',system:'Check extension presence and readiness in the same browser profile used for automation.',visible:'Installed extensions, versions and setup failures.',proof:'ContactOut · configured\nSalesQL · configured\nprofile · demo-profile'},
+      {title:'Validate and lock the profile',short:'Validate profile',phase:'Profile setup',nodes:['browser','agent','database'],route:[['browser','agent'],['agent','database']],user:'Close the setup browser and click Validate profile.',system:'Reopen the persistent profile for a session check. Permit one worker at a time to use its directory.',visible:'Ready or sign-in-required state. A busy profile cannot be assigned to a second worker.',proof:'profile · ready\nsetup browser · closed\nexclusive worker lock · available'},
+      {title:'Import creators and queue work',short:'Import creators',phase:'Run workflow',nodes:['dashboard','backend','database'],route:[['dashboard','backend'],['backend','database']],user:'Import a CSV or add creators individually. Select the profile and discovery methods.',system:'Validate rows, deduplicate creators and create durable tasks with unique IDs.',visible:'Valid rows, duplicates, queue position and profile assignment.',proof:'run_id · demo-run\ntask_id · demo-task\ninput · sample creator\nstate · queued'},
+      {title:'Start the run and preflight',short:'Start & preflight',phase:'Run workflow',nodes:['backend','agent','browser','model'],route:[['backend','agent'],['agent','browser'],['agent','model']],user:'Click Start run. Review the selected profile, methods and usage caps.',system:'Check the agent connection, profile lock, sessions, model and local limits before assigning work.',visible:'Current creator, stage, attempt number, limits and blocking conditions.',proof:'task · demo-task\nattempt · 1\nchecks · device, session, model, limits\nstate · running'},
+      {title:'Discover on YouTube',short:'YouTube discovery',phase:'Run workflow',nodes:['agent','browser','web','artifacts'],route:[['agent','browser'],['browser','web']],user:'Follow the stage timeline. Use Stop if the run should end.',system:'Open the channel with random step delays, read the About panel and collect published emails and links.',visible:'Channel identity, discovered links, description evidence and reveal status.',proof:'method · YouTube\nstep delay · configured random range\nconfirmed contact found → skip later discovery\notherwise → continue fallback'},
+      {title:'Capture and local image analysis',short:'Capture & model',phase:'Run workflow',nodes:['browser','artifacts','model','agent'],route:[['browser','artifacts'],['artifacts','model'],['model','agent']],user:'Inspect the original capture, crop, OCR text, prompt and model response when needed.',system:'Save the original, crop the image area and extract instructions. Call the local model, validate returned selections and record the verification outcome.',visible:'Matching request/response evidence, model duration, random 1–2 second action waits and retry count.',proof:'task · demo-task\nartifacts · original.png, grid.png, OCR.txt\nexample model answer · 5, 6, 8\nresult · verification outcome recorded'},
+      {title:'Search linked websites',short:'Website fallback',phase:'Run workflow',nodes:['backend','browser','web','artifacts'],route:[['backend','agent'],['browser','web']],user:'Review the source links and evidence as they appear.',system:'If no confirmed contact was found, visit channel-linked sites and permitted search results within configured page limits.',visible:'Opened URLs, extracted contacts, identity evidence, search usage and failures.',proof:'method · websites and search\nentry · channel links, then web search\nconfirmed contact found → skip LinkedIn'},
+      {title:'Try ContactOut, then SalesQL',short:'LinkedIn fallback',phase:'Run workflow',nodes:['browser','extensions','artifacts'],route:[['browser','extensions'],['extensions','artifacts']],user:'Ensure the selected profile is the correct person and the extensions are ready.',system:'If needed, open LinkedIn and try ContactOut before SalesQL. Record panel opens, reveal clicks, emails and source identity.',visible:'Each extension’s attempts, outcomes and action counts. Reveal actions may consume provider credits.',proof:'order · ContactOut → SalesQL\nper profile · at most one open/reveal click each\ncounts · actions, not credit balances'},
+      {title:'Validate and save results',short:'Validate results',phase:'Review & outreach',nodes:['agent','backend','database','dashboard'],route:[['agent','backend'],['backend','database'],['database','dashboard']],user:'Review each email with its source and identity status.',system:'Deduplicate results, check email syntax and domain evidence, and save the result with its provenance.',visible:'Source URL, identity confidence, verification outcome and reasons for uncertainty.',proof:'sample · creator@example.com\nidentity · channel-linked evidence\nchecks · format and domain\ndeliverability · requires delivery evidence'},
+      {title:'Review and approve outreach',short:'Review & approve',phase:'Review & outreach',nodes:['dashboard','backend','database'],route:[['dashboard','backend'],['backend','database']],user:'Select recipients, review the message template and approve the outreach batch.',system:'Create a send plan with recipient eligibility, daily caps and duplicate-send checks.',visible:'Recipient list, rendered message, approval record and planned send count.',proof:'batch · demo-batch\nmessage · reviewed\napproval · explicit user action\nstate · approved for sending'},
+      {title:'Send through connected Gmail',short:'Send outreach',phase:'Review & outreach',nodes:['agent','gmail','backend','database'],route:[['agent','gmail'],['agent','backend']],user:'Start the approved sending batch and watch progress.',system:'Send with the connected account, configured pacing and daily limits. Store provider message IDs to reconcile retries.',visible:'Sent, queued and failed items; timestamps; message IDs; remaining local allowance.',proof:'send action · unique command ID\nmessage_id · saved after confirmation\nretry · reconcile before resending'},
+      {title:'Track delivery and export',short:'Track & export',phase:'Review & outreach',nodes:['gmail','database','dashboard'],route:[['gmail','agent'],['agent','database'],['database','dashboard']],user:'Inspect sending results, monitor bounces and export the evidence or results you need.',system:'Sync available delivery signals and produce reports. Keep sent, bounced and no-bounce-observed states distinct.',visible:'Delivery evidence, source attribution, usage totals and downloadable results.',proof:'delivery · sent / bounced / no bounce observed\nexports · results, usage, task timeline\nstate · completed'},
+      {title:'Resume after an interruption',short:'Recover & resume',phase:'Recovery',nodes:['database','agent','browser','dashboard'],route:[['agent','database'],['database','backend']],user:'Reconnect the laptop or resolve the reported condition, then resume the task.',system:'Reconcile the cloud job with the local execution journal. Resume from a safe checkpoint and check prior external actions before replay.',visible:'Disconnected versus failed, last completed stage, outstanding commands and recovery decisions.',proof:'checkpoint · last confirmed stage\ncommand IDs · reconciled\nprofile lock · reacquired\nexternal actions · checked before retry'},
+      {title:'Keep the product maintained',short:'Maintain & update',phase:'Recovery',nodes:['dashboard','agent','browser','model'],route:[['backend','agent']],user:'Use Settings to update model endpoints, prompts and limits. Renew sessions when required.',system:'Version configuration, update agent integrations and preserve profile folders and stored results through application updates.',visible:'Version history, changed settings, compatibility checks and affected tasks.',proof:'configuration · versioned\nprofiles · kept in application data\nmodel endpoint · configurable in dashboard'},
+      {title:'Review the deployment decision',short:'Choose deployment',phase:'Deployment',nodes:['dashboard','backend','agent','database','model'],route:[['dashboard','backend'],['backend','agent'],['agent','model']],user:'Compare Everything local and Hybrid, then choose the operating model to implement.',system:'Local deployment packages the backend with the agent. Hybrid hosts private workflow logic while browser execution and inference stay on the laptop.',visible:'Component placement, data ownership, local code visibility, connection requirements and update responsibilities.',proof:'local components · inspectable binaries/actions/prompts\nprivate business logic · hosted in hybrid\nexecution · requires awake client laptop'}
+    ];
+    const conditions = {
+      model:{step:2,label:'Model unavailable',user:'Start the local model service or correct its API endpoint, then retry the health check.',system:'Keep tasks pending until the required model capabilities are available.',visible:'Model connection error, last health check and affected task.',button:'Model ready · retry'},
+      signin:{step:8,label:'Sign-in required',user:'Open this profile’s setup browser and renew the expired session.',system:'Release the worker before setup. Revalidate the session and reacquire the profile lock before resuming.',visible:'Session-expired event and paused task checkpoint.',button:'Session renewed · resume'},
+      offline:{step:10,label:'Waiting for laptop',user:'Wake or reconnect the client laptop.',system:'Persist the last confirmed checkpoint. Reconcile any in-flight inference or browser action when the agent returns.',visible:'Last heartbeat, disconnected device and pending commands.',button:'Device reconnected · reconcile'},
+      extension:{step:12,label:'Extension unavailable',user:'Repair the extension setup or continue with the contacts already collected.',system:'Record the missing extension. Skip that integration without repeating prior credit-consuming reveals.',visible:'Extension error, skipped method and remaining available results.',button:'Skip integration · continue'}
+    };
+    const saved = window.openai?.widgetState?.modelContent || {};
+    const state = {mode:saved.mode==='local'?'local':'hybrid',step:Number.isInteger(saved.step)?Math.max(0,Math.min(19,saved.step)):0,view:['flow','dashboard','deploy'].includes(saved.view)?saved.view:'flow',scenario:'normal',resolved:false,playing:false};
+    let timer = null;
+    const pause = () => { state.playing=false; clearTimeout(timer); timer=null; };
+    const blocked = () => conditions[state.scenario]?.step===state.step && !state.resolved;
+    function remember() { if(window.openai?.setWidgetState) window.openai.setWidgetState({modelContent:{mode:state.mode,step:state.step,view:state.view}}).catch(()=>{}); }
+    const phaseFirst = [...new Set(steps.map(s=>s.phase))].map(phase=>({phase,index:steps.findIndex(s=>s.phase===phase)}));
+    phaseFirst.forEach(({phase,index})=>{const b=document.createElement('button'); b.className='af-button'; b.textContent=phase; b.addEventListener('click',()=>go(index)); q('#af-phases').append(b);});
+    steps.forEach((step,index)=>{const b=document.createElement('button'); b.className='af-step'; const n=document.createElement('b'); n.textContent=String(index+1).padStart(2,'0'); const label=document.createElement('span'); label.textContent=step.short; b.append(n,label); b.addEventListener('click',()=>go(index)); q('#af-steps').append(b);});
+    function go(index) { pause(); state.step=Math.max(0,Math.min(steps.length-1,index)); render(); remember(); }
+    function start() { if(state.step===steps.length-1)state.step=0; if(blocked())return; state.playing=true; render(); schedule(); }
+    function schedule() { clearTimeout(timer); if(state.playing) timer=setTimeout(()=>{ if(!root.isConnected){pause();return;} if(state.step<steps.length-1)state.step++; if(blocked()||state.step===steps.length-1)pause(); render(); remember(); if(state.playing)schedule(); },5000); }
+    function addFact(parent,name,value) {const row=document.createElement('div');const dt=document.createElement('dt');dt.textContent=name;const dd=document.createElement('dd');dd.textContent=value;row.append(dt,dd);parent.append(row);}
+    function render() {
+      const s=steps[state.step], isBlocked=blocked(), condition=conditions[state.scenario];
+      root.dataset.playing=String(state.playing);
+      all('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===state.mode)));
+      q('#af-placement').textContent=state.mode==='hybrid'?'Private backend online · execution on client laptop':'Dashboard, backend, browser and model on client laptop';
+      q('#af-control-title').textContent=state.mode==='hybrid'?'Your hosted application':'Application on the client laptop';
+      q('#af-control-location').textContent=state.mode==='hybrid'?'Your infrastructure':'Local packaged application';
+      q('#af-storage-description').textContent=state.mode==='hybrid'?'Cloud database · devices, events and results':'SQLite · tasks, events and results';
+      q('#af-connection').textContent=state.mode==='hybrid'?'Agent opens an authenticated outbound connection ↕':'Local dashboard communicates with the local worker ↕';
+      all('[data-view]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.view===state.view)));
+      ['flow','dashboard','deploy'].forEach(v=>q('#af-'+v).hidden=v!==state.view);
+      q('#af-deployment-choice').textContent='Reviewing '+(state.mode==='hybrid'?'hybrid deployment':'everything local');
+      q('#af-play').textContent=state.playing?'Pause walkthrough':state.step===19?'Replay walkthrough':'Play walkthrough';
+      q('#af-play').disabled=isBlocked;
+      q('#af-prev').disabled=state.step===0;
+      q('#af-next').disabled=state.step===19;
+      q('#af-position').textContent='Step '+(state.step+1)+' of '+steps.length;
+      q('#af-stage-phase').textContent=s.phase;
+      q('#af-stage-title').textContent=s.title;
+      q('#af-stage-state').textContent=isBlocked?condition.label:state.playing?'Simulation playing':state.step===19?'Ready for your deployment decision':'Reviewing this step';
+      q('#af-stage-state').style.color=isBlocked?'var(--af-amber)':'var(--af-teal)';
+      let user=s.user,system=s.system,visible=s.visible;
+      if(state.mode==='local'&&state.step===1){user='Open the installed application and create or select the local workspace.';system='Register the local workspace and device. The dashboard and worker communicate on the same laptop.';visible='Local application health, workspace and device identity.';}
+      if(isBlocked){user=condition.user;system=condition.system;visible=condition.visible;}
+      q('#af-user-action').textContent=user;q('#af-system-action').textContent=system;q('#af-visible').textContent=visible;
+      q('#af-proof').textContent=isBlocked?'task · demo-task\nstate · '+condition.label+'\ncheckpoint · preserved\nnext action · explicit recovery':s.proof;
+      q('#af-following').textContent=state.step===19?'Your decision determines the first implementation milestone.':steps[state.step+1].title;
+      q('#af-resolve').hidden=!isBlocked;if(isBlocked)q('#af-resolve').textContent=condition.button;
+      all('.af-phase-nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(phaseFirst[i].phase===s.phase)));
+      all('.af-step').forEach((b,i)=>{if(i===state.step)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');b.classList.toggle('af-done',i<state.step);});
+      q('#af-progress').setAttribute('aria-valuenow',state.step+1);q('#af-progress-fill').style.width=((state.step+1)/steps.length*100)+'%';
+      all('[data-node]').forEach(node=>node.classList.toggle('af-active',s.nodes.includes(node.dataset.node)));
+      const signals={dashboard:state.step<7?'Setup in progress':'Run timeline available',backend:state.step<7?'Setup checks':state.step<17?'Stage '+(state.step+1):'Checkpoint recorded',database:state.step<3?'Device record':state.step<7?'Profile metadata':state.step<17?'Task and event journal':'Results and audit trail',agent:state.step===0?'Installation':state.step===1?'Pairing':'Connected',browser:state.step<3?'Profile not created':state.step<6?'Setup in progress':'Persistent profile ready',model:state.step<2?'Check pending':'Local API ready',artifacts:state.step<10?'Waiting for capture':'Evidence linked to task',web:state.step<9?'Not started':state.step===9?'Reading channel':'Source evidence available',extensions:state.step<5?'Setup pending':state.step<12?'Configured':'Attempts recorded',gmail:state.step<14?'Connect for outreach':state.step===14?'Approval required':state.step===15?'Sending approved batch':'Delivery signals tracked'};
+      if(isBlocked){signals.agent=state.scenario==='offline'?'Disconnected':'Waiting for resolution'; if(state.scenario==='model')signals.model='Unavailable';if(state.scenario==='signin')signals.browser='Sign-in required';if(state.scenario==='extension')signals.extensions='Unavailable';}
+      all('[data-signal]').forEach(n=>n.textContent=signals[n.dataset.signal]);
+      q('#af-d-device').textContent=signals.agent;q('#af-d-profile').textContent=signals.browser;q('#af-d-stage').textContent=isBlocked?condition.label:s.short;
+      const inspection=q('#af-inspection');inspection.replaceChildren();
+      [['Device','demo-laptop'],['Profile',state.step<3?'Not created':'demo-profile'],['Run',state.step<7?'Not started':'demo-run'],['Task',state.step<7?'Not created':'demo-task'],['Current stage',s.title],['Checkpoint',state.step>0?steps[state.step-1].short:'Installation'],['ContactOut opens',state.step>=12?'1 illustrative open':'Not attempted'],['SalesQL opens',state.step>=12?'1 illustrative open':'Not attempted']].forEach(([k,v])=>addFact(inspection,k,v));
+      const log=q('#af-log');log.replaceChildren();steps.slice(Math.max(0,state.step-5),state.step+1).forEach((step,i)=>{const li=document.createElement('li');const time=document.createElement('time');time.textContent='T+'+String((Math.max(0,state.step-5)+i)*5).padStart(2,'0')+'s';const text=document.createElement('span');text.textContent=step.title+(step===s&&isBlocked?' · '+condition.label:' · '+(step===s?'current stage':'checkpoint'));li.append(time,text);log.append(li);});
+      requestAnimationFrame(drawWires);
+    }
+    function drawWires() {
+      if(state.view!=='flow')return;
+      const map=q('#af-map'),svg=q('#af-wires'),bounds=map.getBoundingClientRect();
+      svg.replaceChildren();svg.setAttribute('viewBox',`0 0 ${bounds.width} ${bounds.height}`);
+      for(const [from,to] of steps[state.step].route){
+        const a=q('[data-node="'+from+'"]').getBoundingClientRect(),b=q('[data-node="'+to+'"]').getBoundingClientRect();
+        const sameRow=Math.abs(a.top-b.top)<8;
+        let x1,y1,x2,y2,path;
+        if(sameRow){const forward=b.left>a.left;x1=(forward?a.right:a.left)-bounds.left;y1=a.top+a.height/2-bounds.top;x2=(forward?b.left:b.right)-bounds.left;y2=b.top+b.height/2-bounds.top;path=`M ${x1} ${y1} L ${x2} ${y2}`;}
+        else {const down=b.top>a.top;x1=a.left+a.width/2-bounds.left;y1=(down?a.bottom:a.top)-bounds.top;x2=b.left+b.width/2-bounds.left;y2=(down?b.top:b.bottom)-bounds.top;const mid=(y1+y2)/2;path=`M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;}
+        const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',path);p.setAttribute('class','af-wire');svg.append(p);
+      }
+    }
+    q('#af-play').addEventListener('click',()=>{if(state.playing){pause();render();}else start();remember();});
+    q('#af-prev').addEventListener('click',()=>go(state.step-1));q('#af-next').addEventListener('click',()=>go(state.step+1));
+    all('[data-mode]').forEach(b=>b.addEventListener('click',()=>{state.mode=b.dataset.mode;render();remember();}));
+    all('[data-view]').forEach(b=>b.addEventListener('click',()=>{pause();state.view=b.dataset.view;render();remember();}));
+    q('#af-scenario').addEventListener('change',e=>{pause();state.scenario=e.target.value;state.resolved=false;if(state.scenario!=='normal')state.step=conditions[state.scenario].step;render();remember();});
+    q('#af-resolve').addEventListener('click',()=>{state.resolved=true;state.step=Math.min(19,state.step+1);render();remember();});
+    window.addEventListener('openai:set_globals',e=>{const value=e.detail?.globals?.widgetState?.modelContent;if(!value)return;pause();if(['local','hybrid'].includes(value.mode))state.mode=value.mode;if(Number.isInteger(value.step))state.step=Math.max(0,Math.min(19,value.step));if(['flow','dashboard','deploy'].includes(value.view))state.view=value.view;render();});
+    if(typeof ResizeObserver!=='undefined')new ResizeObserver(drawWires).observe(q('#af-map'));
+    document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.playing){pause();render();}});
+    render();
+  })();
+  </script>
+</div>

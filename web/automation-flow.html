@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the automation works</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='7' width='26' height='18' rx='3' fill='%231C2554'/%3E%3Cpath d='M4 9l12 9 12-9' stroke='%23F2B33D' stroke-width='2.5' fill='none'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700&family=Young+Serif&display=swap">
+  <style>
+    /* The proposed journey, drawn as a mail route. Self-contained so the page
+       also works when opened straight from disk. Same stationery as the dashboard. */
+    :root {
+      --desk: #DFE6EF; --sheet: #FBFCFE; --sheet-tint: #F1F5FA;
+      --line: #E3E9F2; --rule: #C3CDDC; --rule-strong: #9EABC2;
+      --ink: #1C2554; --ink-soft: #545F88; --ink-faint: #8790B0;
+      --air-red: #D23A2E; --air-blue: #2747B0; --air-blue-deep: #1B3590;
+      --ok: #1F7A52; --bad: #BF3328; --hold: #F2B33D; --hold-ink: #2E2200; --hold-face: #FFF2D2;
+      /* names the walkthrough script uses for the stage state colour */
+      --af-amber: #8A5A00; --af-teal: var(--ok);
+
+      --font-display: "Young Serif", "Rockwell", Georgia, serif;
+      --font-body: "Schibsted Grotesk", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      --font-data: "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+      --c1: var(--air-red); --c2: var(--air-blue); --cgap: var(--sheet);
+    }
+    .airmail, body::before, .af-progress-fill {
+      --airmail: repeating-linear-gradient(-45deg,
+        var(--c1) 0 14px, var(--cgap) 14px 22px, var(--c2) 22px 36px, var(--cgap) 36px 44px);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { background: var(--desk); }
+    body {
+      margin: 0; min-height: 100vh; color: var(--ink);
+      font: 400 0.9375rem/1.55 var(--font-body);
+      -webkit-font-smoothing: antialiased;
+      background: radial-gradient(rgba(28,37,84,0.035) 1px, transparent 1.2px) 0 0 / 5px 5px, var(--desk);
+    }
+    body::before { content: ""; display: block; height: 6px; --cgap: #fff; background: var(--airmail); }
+    h1, h2, h3 { margin: 0; font-weight: 400; }
+    h1, h2 { font-family: var(--font-display); }
+    p { margin: 0; }
+    button, select { font: inherit; color: inherit; }
+    :focus-visible { outline: 3px solid var(--air-blue); outline-offset: 2px; }
+    ::selection { background: #FFE08A; }
+
+    /* ---------------------------------------------------------------- top bar (matches the dashboard) */
+    .topbar { display: flex; align-items: center; gap: 18px; padding: 14px 32px 0; background: var(--ink); color: #fff; min-height: 66px; }
+    .brand { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; }
+    .brand-stamp {
+      --r: 2.5px; width: 34px; height: 40px; flex: none; display: grid; place-items: center; background: var(--sheet);
+      -webkit-mask: linear-gradient(#000 0 0) 50% / calc(100% - 2*var(--r)) calc(100% - 2*var(--r)) no-repeat,
+                    radial-gradient(farthest-side, #000 97%, #0000) 0 0 / calc(3*var(--r)) calc(3*var(--r)) round;
+              mask: linear-gradient(#000 0 0) 50% / calc(100% - 2*var(--r)) calc(100% - 2*var(--r)) no-repeat,
+                    radial-gradient(farthest-side, #000 97%, #0000) 0 0 / calc(3*var(--r)) calc(3*var(--r)) round;
+      transform: rotate(-6deg);
+    }
+    .brand-stamp svg { width: 22px; height: 22px; }
+    .brand-name { font: 400 1.375rem/1.2 var(--font-display); }
+    .nav { display: flex; gap: 4px; align-self: flex-end; margin-left: 18px; margin-right: auto; }
+    .nav a { position: relative; color: #B9C2E0; text-decoration: none; font-weight: 600; padding: 10px 20px 12px; border-radius: 10px 10px 0 0; }
+    .nav a:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .nav a[aria-current="page"] { color: var(--ink); background: var(--desk); }
+    .nav a[aria-current="page"]::before, .nav a[aria-current="page"]::after {
+      content: ""; position: absolute; bottom: 0; width: 10px; height: 10px;
+      background: radial-gradient(circle at var(--x) 0, transparent 10px, var(--desk) 10.5px);
+    }
+    .nav a[aria-current="page"]::before { left: -10px; --x: 0; }
+    .nav a[aria-current="page"]::after { right: -10px; --x: 100%; }
+
+    /* ---------------------------------------------------------------- page */
+    #automation-review { max-width: 1360px; margin: 0 auto; padding: 34px 32px 64px; }
+
+    .af-intro { position: relative; display: grid; gap: 18px; margin-bottom: 30px; padding-right: 220px; }
+    .af-intro h1 { font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.04; letter-spacing: -0.015em; max-width: 18ch; text-wrap: balance; }
+
+    /* the journey in one line: five stops on a route */
+    .af-journey { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0; }
+    .af-journey li { display: flex; align-items: center; font-weight: 600; color: var(--ink-soft); }
+    .af-journey li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--air-blue); background: var(--sheet); margin-right: 8px; }
+    .af-journey li + li::after { content: none; }
+    .af-journey li:not(:last-child)::after { content: ""; width: 34px; border-top: 2px dashed var(--rule-strong); margin: 0 10px; }
+
+    /* "proposed" is franked on the page like a rubber stamp, because that's what it is */
+    .af-stamp {
+      position: absolute; top: 4px; right: 8px;
+      display: grid; justify-items: center; gap: 2px;
+      padding: 10px 18px 9px; color: var(--air-red);
+      border: 3px double currentColor; border-radius: 6px;
+      transform: rotate(-7deg); opacity: 0.86; mix-blend-mode: multiply;
+    }
+    .af-stamp b { font: 400 1.5rem/1 var(--font-display); }
+    .af-stamp span { font-size: 0.75rem; font-weight: 600; }
+
+    .af-deploy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+    .af-label { color: var(--ink-soft); font-size: 0.8125rem; font-weight: 600; }
+    .af-sub { color: var(--ink-soft); font-size: 0.8125rem; }
+    .af-segment { display: inline-flex; padding: 3px; gap: 2px; background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: 999px; }
+    .af-segment .af-button { border: 0; box-shadow: none; border-radius: 999px; padding: 5px 14px; min-height: 0; background: transparent; }
+    .af-segment .af-button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+    /* ---------------------------------------------------------------- folder tabs on a sheet */
+    .af-tabs { display: flex; gap: 4px; padding-left: 18px; position: relative; z-index: 1; }
+    .af-tab {
+      border: 1px solid transparent; border-bottom: 0; background: transparent; cursor: pointer;
+      color: var(--ink-soft); font-weight: 600; padding: 10px 20px 11px; border-radius: 9px 9px 0 0;
+    }
+    .af-tab:hover { color: var(--ink); background: rgba(251,252,254,0.55); }
+    .af-tab[aria-selected="true"] { background: var(--sheet); color: var(--ink); border-color: var(--rule); margin-bottom: -1px; padding-bottom: 12px; }
+    .af-sheet {
+      background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px;
+      padding: 26px 28px 22px;
+      box-shadow: 5px 5px 0 -1px var(--sheet), 5px 5px 0 0 var(--rule);
+    }
+
+    /* ---------------------------------------------------------------- buttons */
+    .af-button {
+      --b: var(--sheet); --press: var(--rule);
+      border: 1px solid var(--rule-strong); background: var(--b); color: var(--ink);
+      padding: 7px 14px; border-radius: 5px; min-height: 36px; cursor: pointer; font-weight: 600;
+      box-shadow: 0 2px 0 var(--press);
+      transition: transform 80ms ease, box-shadow 80ms ease, background-color 160ms ease;
+    }
+    .af-button:hover { background: var(--sheet-tint); }
+    .af-button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 0 0 var(--press); }
+    .af-button:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+    .af-primary { --b: var(--air-blue); --press: #132670; color: #fff; border-color: var(--air-blue); }
+    .af-primary:hover { background: var(--air-blue-deep); }
+    .af-select {
+      padding: 7px 10px; border: 0; border-bottom: 2px solid var(--rule-strong); border-radius: 4px 4px 0 0;
+      background: var(--sheet-tint); cursor: pointer; max-width: 100%;
+    }
+    .af-select:focus { border-bottom-color: var(--air-blue); background: #fff; }
+
+    /* ---------------------------------------------------------------- walkthrough controls */
+    .af-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .af-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .af-position { font-weight: 700; font-variant-numeric: tabular-nums; margin-left: 4px; }
+    .af-phase-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px dashed var(--rule); }
+    .af-phase-nav .af-button { font-size: 0.8125rem; min-height: 0; padding: 4px 12px; border-radius: 999px; box-shadow: none; }
+    .af-phase-nav .af-button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+    .af-layout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); gap: 26px; align-items: start; }
+
+    /* ---------------------------------------------------------------- the system map */
+    .af-map { position: relative; display: grid; gap: 26px; min-width: 0; }
+    .af-wires, .af-mail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    .af-wires { z-index: 1; }
+    .af-mail { z-index: 4; }
+    .af-wire { fill: none; stroke: var(--air-blue); stroke-width: 2; stroke-dasharray: 6 6; stroke-linecap: round; }
+    @media (prefers-reduced-motion: no-preference) {
+      #automation-review[data-playing="true"] .af-wire { animation: af-travel 0.9s linear infinite; }
+    }
+    @keyframes af-travel { to { stroke-dashoffset: -24; } }
+    .af-env rect { fill: #fff; stroke: var(--ink); stroke-width: 1.4; }
+    .af-env path { fill: none; stroke: var(--air-red); stroke-width: 1.5; stroke-linejoin: round; }
+    .af-env .af-env-shadow { fill: rgba(28,37,84,0.22); stroke: none; }
+
+    .af-zone { position: relative; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 18px 18px; }
+    /* the laptop is where the work actually happens, so it gets the airmail envelope */
+    .af-zone.airmail {
+      border: 9px solid transparent; border-radius: 7px;
+      background: linear-gradient(var(--sheet), var(--sheet)) padding-box, var(--airmail) border-box;
+      padding: 14px 16px 16px;
+    }
+    .af-zone-head { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; margin-bottom: 14px; flex-wrap: wrap; }
+    .af-zone-head h3 { font: 400 1.1875rem/1.2 var(--font-display); }
+    .af-location { font-size: 0.75rem; color: var(--ink-soft); font-weight: 600; }
+    .af-node-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .af-device-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+    .af-node {
+      position: relative; z-index: 3;
+      background: #fff; border: 1px solid var(--rule); border-radius: 5px;
+      padding: 12px 13px; min-height: 104px;
+      transition: border-color 220ms ease, background-color 220ms ease, box-shadow 220ms ease, transform 220ms ease;
+    }
+    .af-node strong { font-weight: 700; }
+    .af-node small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 0.75rem; line-height: 1.5; }
+    .af-node .af-signal { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--ink-faint); font-size: 0.75rem; font-weight: 600; }
+    .af-node .af-signal::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+    .af-node.af-active {
+      border-color: var(--air-blue); background: #EEF2FF;
+      box-shadow: 0 0 0 4px rgba(39,71,176,0.12), 0 10px 18px -14px rgba(28,37,84,0.6);
+      transform: translateY(-2px);
+    }
+    .af-node.af-active .af-signal { color: var(--ok); }
+    .af-mini-window { height: 22px; display: flex; gap: 4px; align-items: start; padding: 5px 6px; margin-bottom: 8px; border: 1px solid var(--rule); border-radius: 3px; background: var(--sheet-tint); }
+    .af-mini-window i { width: 5px; height: 5px; border-radius: 50%; background: var(--rule-strong); }
+    .af-node.af-active .af-mini-window i:first-child { background: var(--air-red); }
+    .af-device-note { font-size: 0.75rem; color: var(--ink-soft); margin-top: 12px; }
+    .af-link-label {
+      position: relative; z-index: 3; justify-self: center; margin: -18px 0;
+      font-size: 0.75rem; font-weight: 600; color: var(--air-blue);
+      background: var(--sheet); border: 1px dashed var(--air-blue); border-radius: 999px; padding: 3px 12px;
+    }
+
+    /* ---------------------------------------------------------------- the step detail: a letter */
+    .af-detail { position: sticky; top: 16px; background: #fff; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; box-shadow: 0 22px 40px -28px rgba(28,37,84,0.6); }
+    .af-detail-heading { padding: 20px 22px 16px; display: grid; gap: 8px; border-bottom: 2px solid var(--ink); }
+    .af-kicker { justify-self: start; font-size: 0.75rem; font-weight: 700; color: var(--air-blue); background: #EEF2FF; border-radius: 999px; padding: 2px 10px; }
+    .af-detail-heading h2 { font-size: 1.625rem; line-height: 1.12; }
+    .af-status { font-size: 0.8125rem; font-weight: 700; }
+    .af-detail-content { padding: 18px 22px 22px; display: grid; gap: 16px; }
+    .af-detail-content section { display: grid; gap: 3px; }
+    .af-detail-content h3 { font-size: 0.75rem; font-weight: 700; color: var(--ink-soft); }
+    .af-detail-content p { font-size: 0.875rem; }
+    /* evidence prints like a torn-off receipt */
+    .af-evidence {
+      position: relative; margin: 4px 0 0; padding: 16px 14px 12px;
+      font: 0.75rem/24px var(--font-data); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
+      background: repeating-linear-gradient(to bottom, transparent 0 23px, var(--line) 23px 24px) 0 16px, #FFFDF6;
+      border: 1px solid #EADFC2; border-top: 0;
+    }
+    .af-evidence::before {
+      content: ""; position: absolute; left: -1px; right: -1px; top: -6px; height: 7px;
+      background: linear-gradient(135deg, transparent 50%, #FFFDF6 50%) 0 0 / 10px 7px repeat-x,
+                  linear-gradient(225deg, transparent 50%, #FFFDF6 50%) 0 0 / 10px 7px repeat-x;
+    }
+    .af-next { border-top: 1px dashed var(--rule-strong); padding-top: 12px; }
+    .af-next p { font-family: var(--font-display); font-size: 1rem !important; }
+
+    /* ---------------------------------------------------------------- progress + 20 tickets */
+    .af-progress { height: 10px; margin: 26px 0 12px; background: var(--sheet-tint); border: 1px solid var(--rule); border-radius: 999px; overflow: hidden; }
+    .af-progress-fill { --cgap: #fff; height: 100%; width: 5%; background: var(--airmail); border-radius: 999px; transition: width 0.45s cubic-bezier(.3,.8,.3,1); }
+    .af-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .af-step {
+      --notch: var(--sheet);
+      display: flex; align-items: baseline; gap: 8px; text-align: left; min-width: 0;
+      padding: 9px 12px 9px 16px; cursor: pointer;
+      font-size: 0.8125rem; font-weight: 600; color: var(--ink-soft);
+      border: 1px solid var(--rule); border-left: 2px dashed var(--rule-strong); border-radius: 4px;
+      /* ticket notches */
+      background:
+        radial-gradient(circle at 0 50%, var(--notch) 5px, transparent 5.5px),
+        #fff;
+      transition: background-color 160ms ease, color 160ms ease;
+    }
+    .af-step:hover { color: var(--ink); border-color: var(--rule-strong); }
+    .af-step b { font: 700 0.75rem/1 var(--font-body); font-variant-numeric: tabular-nums; color: var(--ink-faint); flex: none; }
+    .af-step span { overflow-wrap: anywhere; }
+    .af-step.af-done { color: var(--ok); }
+    .af-step.af-done b { color: var(--ok); }
+    .af-step.af-done b::after { content: " ✓"; }
+    .af-step[aria-current="step"] {
+      color: #fff; border-color: var(--ink); border-left-style: solid;
+      background: radial-gradient(circle at 0 50%, var(--notch) 5px, transparent 5.5px), var(--ink);
+    }
+    .af-step[aria-current="step"] b { color: #FFD27A; }
+    .af-overview { margin-top: 20px; }
+    .af-overview p { font-size: 0.8125rem; color: var(--ink-soft); padding-left: 14px; border-left: 3px solid var(--air-red); max-width: 90ch; }
+
+    /* ---------------------------------------------------------------- dashboard view */
+    .af-view-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; }
+    .af-view-head h2 { font-size: 1.625rem; }
+    .af-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 26px; filter: drop-shadow(0 6px 7px rgba(28,37,84,0.2)); }
+    .af-stat {
+      --r: 4px; --tone: var(--ink);
+      display: grid; gap: 6px; align-content: space-between; min-height: 112px; padding: 20px 22px;
+      background: radial-gradient(circle at 100% 0, rgba(255,255,255,0.16), transparent 60%), var(--tone); color: #fff;
+      -webkit-mask: linear-gradient(#000 0 0) 50% / calc(100% - 2*var(--r)) calc(100% - 2*var(--r)) no-repeat,
+                    radial-gradient(farthest-side, #000 97%, #0000) 0 0 / calc(3*var(--r)) calc(3*var(--r)) round;
+              mask: linear-gradient(#000 0 0) 50% / calc(100% - 2*var(--r)) calc(100% - 2*var(--r)) no-repeat,
+                    radial-gradient(farthest-side, #000 97%, #0000) 0 0 / calc(3*var(--r)) calc(3*var(--r)) round;
+      outline: 1.5px solid rgba(255,255,255,0.45); outline-offset: -11px;
+    }
+    .af-stat:nth-child(1) { transform: rotate(-1.2deg); }
+    .af-stat:nth-child(2) { --tone: var(--air-blue); transform: rotate(0.9deg) translateY(3px); }
+    .af-stat:nth-child(3) { --tone: var(--ok); transform: rotate(-0.5deg); }
+    .af-stat .af-sub { color: rgba(255,255,255,0.85); font-weight: 600; }
+    .af-stat strong { font: 400 1.375rem/1.15 var(--font-display); }
+
+    .af-dashboard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .af-panel { background: #fff; border: 1px solid var(--rule); border-radius: 5px; padding: 18px 20px 20px; min-width: 0; }
+    .af-panel h3 { font: 400 1.125rem/1.25 var(--font-display); margin-bottom: 12px; }
+    .af-facts { margin: 0; display: grid; gap: 8px; font-size: 0.8125rem; }
+    .af-facts div { display: flex; align-items: baseline; gap: 8px; }
+    .af-facts div::after { content: ""; order: 1; flex: 1; min-width: 16px; border-bottom: 2px dotted var(--rule); transform: translateY(-4px); }
+    .af-facts dt { order: 0; color: var(--ink-soft); flex: none; }
+    .af-facts dd { order: 2; margin: 0; text-align: right; font-weight: 600; }
+    .af-log {
+      padding: 0; margin: 0; list-style: none; font: 0.75rem/28px var(--font-data);
+      background: repeating-linear-gradient(to bottom, transparent 0 27px, var(--line) 27px 28px);
+    }
+    .af-log li { display: grid; grid-template-columns: 52px 1fr; gap: 8px; }
+    .af-log time { color: var(--ink-faint); }
+    .af-log li:last-child { color: var(--air-blue); font-weight: 500; }
+    .af-grid-demo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; width: 144px; margin: 14px 0; }
+    .af-grid-demo span { aspect-ratio: 1; background: var(--sheet-tint); border: 1px solid var(--rule); border-radius: 3px; display: grid; place-items: center; font-size: 0.8125rem; font-weight: 600; color: var(--ink-faint); }
+    .af-grid-demo span.af-chosen { background: #EEF2FF; color: var(--air-blue); border: 2px solid var(--air-blue); }
+    .af-panel .af-evidence { margin-top: 8px; }
+    .af-artifacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    /* artifacts as luggage tags */
+    .af-artifacts span {
+      position: relative; font-size: 0.75rem; font-weight: 600; color: var(--ink-soft);
+      padding: 3px 10px 3px 20px; background: var(--sheet-tint); border: 1px solid var(--rule-strong);
+      border-radius: 3px 999px 999px 3px;
+    }
+    .af-artifacts span::before { content: ""; position: absolute; left: 7px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; border: 1.5px solid var(--rule-strong); background: #fff; }
+
+    /* ---------------------------------------------------------------- deployment view */
+    .af-pill { font-size: 0.8125rem; font-weight: 700; color: var(--air-blue); background: #EEF2FF; border-radius: 999px; padding: 3px 12px; }
+    .af-ledger {
+      padding: 18px 20px 18px 48px; border: 1px solid var(--rule); border-radius: 5px;
+      background: linear-gradient(90deg, transparent 29px, rgba(210,58,46,0.42) 29px 30px, transparent 30px 33px, rgba(210,58,46,0.42) 33px 34px, transparent 34px), #fff;
+    }
+    .af-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; table-layout: fixed; }
+    .af-table th, .af-table td { padding: 11px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .af-table th { color: var(--ink-soft); font-size: 0.8125rem; font-weight: 700; border-bottom: 2px solid var(--ink); }
+    .af-table td:first-child { font-weight: 700; }
+    .af-table tr:last-child td { border-bottom: 0; }
+    .af-table th[data-mode-col].is-chosen, .af-table td.is-chosen { background: #EEF2FF; }
+    .af-tree {
+      margin: 0; font: 0.75rem/26px var(--font-data); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
+      background: repeating-linear-gradient(to bottom, transparent 0 25px, var(--line) 25px 26px);
+    }
+    .af-build { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 0; counter-reset: build; }
+    .af-build li { position: relative; display: grid; grid-template-columns: 76px 1fr; gap: 10px; font-size: 0.8125rem; padding: 0 0 16px 34px; }
+    .af-build li::before {
+      counter-increment: build; content: counter(build);
+      position: absolute; left: 0; top: -1px; width: 22px; height: 22px; border-radius: 50%;
+      display: grid; place-items: center; font-size: 0.6875rem; font-weight: 700; color: #fff; background: var(--air-blue);
+    }
+    .af-build li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 24px; bottom: 2px; border-left: 2px dashed var(--rule-strong); }
+    .af-build strong { color: var(--ink); font-weight: 700; }
+
+    .af-footer { margin-top: 22px; padding-top: 14px; border-top: 1px dashed var(--rule); color: var(--ink-soft); font-size: 0.75rem; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+    /* ---------------------------------------------------------------- responsive + motion */
+    @media (max-width: 1080px) {
+      .af-layout { grid-template-columns: 1fr; }
+      .af-detail { position: static; }
+      .af-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .topbar { padding: 12px 16px 0; flex-wrap: wrap; }
+      .nav { margin-left: 0; width: 100%; order: 3; }
+      .nav a { padding: 9px 14px 11px; }
+      #automation-review { padding: 24px 14px 48px; }
+      .af-intro { padding-right: 0; padding-top: 92px; }
+      .af-stamp { top: 0; right: auto; left: 4px; }
+      .af-sheet { padding: 20px 16px; }
+      .af-tabs { padding-left: 6px; overflow-x: auto; }
+      .af-tab { padding: 9px 12px 10px; white-space: nowrap; }
+      .af-dashboard-grid, .af-stats { grid-template-columns: 1fr; }
+      .af-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .af-ledger { padding-left: 40px; overflow-x: auto; }
+      .af-table { min-width: 560px; }
+    }
+    @media (max-width: 520px) {
+      .af-node-grid, .af-device-grid { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-stamp" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="2" fill="#1C2554"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5" stroke="#F2B33D" stroke-width="2" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="brand-name">Email discovery</span>
+    </div>
+    <nav class="nav" aria-label="Pages">
+      <a href="/">Discovery</a>
+      <a href="/emails">Emails</a>
+      <a href="/automation-flow.html" aria-current="page">How it works</a>
+    </nav>
+  </header>
+
+  <main id="automation-review" data-playing="false">
+    <section class="af-intro">
+      <h1>One dashboard. The complete journey.</h1>
+      <ol class="af-journey" aria-label="Journey">
+        <li>Installation</li><li>Profiles</li><li>Discovery</li><li>Review</li><li>Delivery</li>
+      </ol>
+      <div class="af-deploy-row">
+        <span class="af-label" id="af-deploy-label">Deployment</span>
+        <div class="af-segment" role="group" aria-labelledby="af-deploy-label">
+          <button class="af-button" data-mode="hybrid" aria-pressed="true">Hybrid</button>
+          <button class="af-button" data-mode="local" aria-pressed="false">Everything local</button>
+        </div>
+        <span class="af-sub" id="af-placement">Private backend online, execution on the client laptop</span>
+      </div>
+      <p class="af-stamp" aria-label="Proposed flow, interactive simulation"><b>Proposed flow</b><span>interactive simulation</span></p>
+    </section>
+
+    <nav class="af-tabs" aria-label="Review views" role="tablist">
+      <button class="af-tab" role="tab" id="af-flow-tab" aria-selected="true" aria-controls="af-flow" data-view="flow">Animated walkthrough</button>
+      <button class="af-tab" role="tab" id="af-dashboard-tab" aria-selected="false" aria-controls="af-dashboard" data-view="dashboard">Dashboard visibility</button>
+      <button class="af-tab" role="tab" id="af-deploy-tab" aria-selected="false" aria-controls="af-deploy" data-view="deploy">Deployment and structure</button>
+    </nav>
+
+    <div class="af-sheet">
+      <section id="af-flow" role="tabpanel" aria-labelledby="af-flow-tab">
+        <div class="af-toolbar">
+          <div class="af-row">
+            <button id="af-prev" class="af-button" aria-label="Previous step">&#8592;</button>
+            <button id="af-play" class="af-button af-primary">Play walkthrough</button>
+            <button id="af-next" class="af-button" aria-label="Next step">&#8594;</button>
+            <span class="af-position" id="af-position">Step 1 of 20</span>
+          </div>
+          <label class="af-row af-label">Scenario
+            <select id="af-scenario" class="af-select">
+              <option value="normal">Normal run</option>
+              <option value="model">Model unavailable</option>
+              <option value="signin">Session expired</option>
+              <option value="offline">Laptop disconnects</option>
+              <option value="extension">Extension unavailable</option>
+            </select>
+          </label>
+        </div>
+        <div class="af-phase-nav" id="af-phases" aria-label="Jump to a phase"></div>
+
+        <div class="af-layout">
+          <div class="af-map" id="af-map">
+            <svg class="af-wires" id="af-wires" aria-hidden="true"></svg>
+            <svg class="af-mail" id="af-mail" aria-hidden="true"></svg>
+
+            <section class="af-zone">
+              <div class="af-zone-head"><h3 id="af-control-title">Your hosted application</h3><span class="af-location" id="af-control-location">Your infrastructure</span></div>
+              <div class="af-node-grid">
+                <div class="af-node" data-node="dashboard"><div class="af-mini-window" aria-hidden="true"><i></i><i></i><i></i></div><strong>Central dashboard</strong><small>Setup, profiles, runs, evidence, results and settings</small><span class="af-signal" data-signal="dashboard">Reviewing setup</span></div>
+                <div class="af-node" data-node="backend"><strong>Workflow backend</strong><small>Stage decisions, limits, job assignment and checkpoints</small><span class="af-signal" data-signal="backend">Awaiting setup</span></div>
+                <div class="af-node" data-node="database"><strong>Jobs and results</strong><small id="af-storage-description">Cloud database: devices, events and results</small><span class="af-signal" data-signal="database">No run started</span></div>
+              </div>
+            </section>
+
+            <div class="af-link-label" id="af-connection">Agent opens an authenticated outbound connection</div>
+
+            <section class="af-zone airmail">
+              <div class="af-zone-head"><h3>Client laptop</h3><span class="af-location">Browser, local model and private session data</span></div>
+              <div class="af-node-grid af-device-grid">
+                <div class="af-node" data-node="agent"><strong>Installed agent</strong><small>Executes jobs, heartbeat, local journal, device pairing</small><span class="af-signal" data-signal="agent">Install required</span></div>
+                <div class="af-node" data-node="browser"><div class="af-mini-window" aria-hidden="true"><i></i><i></i><i></i></div><strong>Browser and profiles</strong><small>Local sign-in and extensions, one worker per profile</small><span class="af-signal" data-signal="browser">Profile not created</span></div>
+                <div class="af-node" data-node="model"><strong>Local LLM API</strong><small>Open-source model; the agent calls a localhost API</small><span class="af-signal" data-signal="model">Health check pending</span></div>
+                <div class="af-node" data-node="artifacts"><strong>Capture and local storage</strong><small>Screenshot, crop, OCR; request, response and checkpoints</small><span class="af-signal" data-signal="artifacts">Evidence pending</span></div>
+              </div>
+              <p class="af-device-note">Browser cookies and account tokens stay on this device. The laptop must be awake for execution.</p>
+            </section>
+
+            <section class="af-zone">
+              <div class="af-zone-head"><h3>Connected services</h3><span class="af-location">Internet access required</span></div>
+              <div class="af-node-grid">
+                <div class="af-node" data-node="web"><strong>YouTube and websites</strong><small>Channel to contact links, web search fallback</small><span class="af-signal" data-signal="web">Not started</span></div>
+                <div class="af-node" data-node="extensions"><strong>LinkedIn extensions</strong><small>ContactOut, then SalesQL, with profile and source evidence</small><span class="af-signal" data-signal="extensions">Setup pending</span></div>
+                <div class="af-node" data-node="gmail"><strong>Gmail connection</strong><small>Recipient selection, send status and bounce tracking</small><span class="af-signal" data-signal="gmail">Connect during setup</span></div>
+              </div>
+            </section>
+          </div>
+
+          <aside class="af-detail" aria-live="polite">
+            <div class="af-detail-heading">
+              <span class="af-kicker" id="af-stage-phase">Initial setup</span>
+              <h2 id="af-stage-title">Install the application</h2>
+              <span class="af-status" id="af-stage-state">Ready to review</span>
+            </div>
+            <div class="af-detail-content">
+              <section><h3>Client action</h3><p id="af-user-action">Install the signed application on the laptop that will run the browser.</p></section>
+              <section><h3>What runs</h3><p id="af-system-action">The agent starts in the signed-in Windows session and checks its prerequisites.</p></section>
+              <section><h3>Visible in dashboard</h3><p id="af-visible">Installation status, application version and the device connection.</p></section>
+              <pre class="af-evidence" id="af-proof">Device · Client laptop
+State  · Setup required</pre>
+              <section class="af-next"><h3>Next stop</h3><p id="af-following">Pair the device with the dashboard.</p></section>
+              <button id="af-resolve" class="af-button af-primary" hidden>Resolve and continue</button>
+            </div>
+          </aside>
+        </div>
+
+        <div class="af-progress" role="progressbar" aria-label="Walkthrough progress" aria-valuemin="0" aria-valuemax="20" aria-valuenow="1" id="af-progress"><div class="af-progress-fill" id="af-progress-fill"></div></div>
+        <div class="af-steps" id="af-steps" aria-label="Complete journey"></div>
+        <div class="af-overview"><p id="af-branch">Discovery follows YouTube, then linked websites and web search, then LinkedIn. Finding a confirmed contact skips the later methods. This walkthrough shows the full fallback route.</p></div>
+      </section>
+
+      <section id="af-dashboard" role="tabpanel" aria-labelledby="af-dashboard-tab" hidden>
+        <div class="af-view-head"><h2>What the central dashboard shows</h2><span class="af-sub">Illustrative records that follow the selected walkthrough step</span></div>
+        <div class="af-stats">
+          <div class="af-stat"><span class="af-sub">Device</span><strong id="af-d-device">Setup required</strong></div>
+          <div class="af-stat"><span class="af-sub">Profile</span><strong id="af-d-profile">Not created</strong></div>
+          <div class="af-stat"><span class="af-sub">Run stage</span><strong id="af-d-stage">Installation</strong></div>
+        </div>
+        <div class="af-dashboard-grid">
+          <section class="af-panel"><h3>Run and profile inspection</h3><dl class="af-facts" id="af-inspection"></dl></section>
+          <section class="af-panel"><h3>Execution timeline</h3><ol class="af-log" id="af-log"></ol></section>
+          <section class="af-panel">
+            <h3>Evidence for the selected step</h3>
+            <p class="af-sub">Original capture, image crop, OCR text, submitted prompt, model response and timings share one task ID.</p>
+            <div class="af-grid-demo" aria-label="Illustrative tile-selection evidence"><span>1</span><span>2</span><span>3</span><span>4</span><span class="af-chosen">5 ✓</span><span class="af-chosen">6 ✓</span><span>7</span><span class="af-chosen">8 ✓</span><span>9</span></div>
+            <pre class="af-evidence">Example response · 5, 6, 8
+Tile waits       · random 1–2 seconds
+Verification     · result recorded</pre>
+            <div class="af-artifacts"><span>Original PNG</span><span>Grid PNG</span><span>OCR TXT</span><span>Prompt version</span><span>Raw response</span></div>
+          </section>
+          <section class="af-panel">
+            <h3>Controls and usage</h3>
+            <dl class="af-facts">
+              <div><dt>Run controls</dt><dd>Start, pause at checkpoint, stop</dd></div>
+              <div><dt>Recovery</dt><dd>Retry failed stage, resume checkpoint</dd></div>
+              <div><dt>Usage</dt><dd>Profile views, extension opens, reveals</dd></div>
+              <div><dt>Model</dt><dd>Health, model version, request duration</dd></div>
+              <div><dt>Limits</dt><dd>Per-profile caps, daily sending cap</dd></div>
+              <div><dt>Audit</dt><dd>Actor, time, command ID, result</dd></div>
+            </dl>
+          </section>
+        </div>
+      </section>
+
+      <section id="af-deploy" role="tabpanel" aria-labelledby="af-deploy-tab" hidden>
+        <div class="af-view-head"><h2>Choose where the product lives</h2><span class="af-pill" id="af-deployment-choice">Reviewing hybrid deployment</span></div>
+        <div class="af-ledger">
+          <table class="af-table">
+            <thead><tr><th>Responsibility</th><th data-mode-col="local">Everything local</th><th data-mode-col="hybrid">Hybrid</th></tr></thead>
+            <tbody>
+              <tr><td>Dashboard and workflow backend</td><td>Packaged on the laptop; localhost dashboard.</td><td>Your hosted domain and private server.</td></tr>
+              <tr><td>Browser, sessions and extensions</td><td>Client laptop.</td><td>Client laptop, operated by the installed agent.</td></tr>
+              <tr><td>Model inference</td><td>Local LLM API.</td><td>Local LLM API, called by the agent.</td></tr>
+              <tr><td>State and evidence</td><td>SQLite journal and local artifacts.</td><td>Cloud job database and local journal; optional evidence uploads.</td></tr>
+              <tr><td>Code visibility</td><td>Distributed binaries and model prompts can be inspected.</td><td>Private server logic stays hosted. Local agent, browser actions and local model prompts remain inspectable.</td></tr>
+              <tr><td>Laptop disconnected or asleep</td><td>Browser execution pauses until the laptop is available.</td><td>Cloud queue persists; local execution resumes after reconnect and reconciliation.</td></tr>
+              <tr><td>Application updates</td><td>Installer updates for local code changes.</td><td>Backend updates centrally; agent updates for browser and integration changes.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="af-dashboard-grid" style="margin-top:20px">
+          <section class="af-panel"><h3>Proposed application structure</h3><pre class="af-tree">apps/
+  dashboard/       setup, runs, evidence, results
+  backend/         API, jobs, workflow decisions
+  agent/
+    connection/    pairing and event synchronization
+    executor/      stages and checkpoints
+    browser/       profiles, locks, browser lifecycle
+    adapters/      YouTube, search, LinkedIn, Gmail
+    capture/       screenshots, crop, OCR
+    inference/     local model API
+    storage/       local journal and artifacts
+shared/
+  contracts/       command, event, result schemas
+packaging/         client installer and updater
+tests/             adapters and end-to-end flows</pre></section>
+          <section class="af-panel"><h3>Client data and implementation phases</h3><pre class="af-tree">Application data/
+  profiles/&lt;profile_id&gt;/
+  artifacts/&lt;run_id&gt;/
+  agent.db
+  logs/</pre>
+            <ol class="af-build">
+              <li><strong>First</strong><span>Unify the existing components behind one local dashboard and durable workflow.</span></li>
+              <li><strong>Next</strong><span>Prove profile setup, the complete run, evidence, retries and safe recovery.</span></li>
+              <li><strong>Package</strong><span>Ship an installer with model checks, update handling and local data preservation.</span></li>
+              <li><strong>Hybrid</strong><span>Host the private backend and dashboard. Pair agents through an authenticated outbound connection.</span></li>
+            </ol>
+          </section>
+        </div>
+      </section>
+
+      <footer class="af-footer"><span>Review prototype with sample states and records. The controls simulate the proposed workflow.</span><span>Execution always requires the client laptop.</span></footer>
+    </div>
+  </main>
+
+  <script>
+  (() => {
+    const root = document.getElementById('automation-review');
+    const q = selector => root.querySelector(selector);
+    const all = selector => [...root.querySelectorAll(selector)];
+    const SVG = 'http://www.w3.org/2000/svg';
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const steps = [
+      {title:'Install the application',short:'Install application',phase:'Initial setup',nodes:['dashboard','agent'],route:[['dashboard','agent']],user:'Install the application on the laptop that will run the browser.',system:'Start the agent in the signed-in Windows session. Check browser availability, writable storage and application version.',visible:'Device registration and prerequisite checks.',proof:'device_id · demo-laptop\nagent     · installed\nstate     · setup required'},
+      {title:'Pair the device',short:'Pair device',phase:'Initial setup',nodes:['dashboard','backend','agent'],route:[['dashboard','backend'],['backend','agent']],user:'Sign into the dashboard and approve this laptop for your workspace.',system:'Associate a device identity with the account. Establish the agent’s authenticated outbound connection.',visible:'Connected device, agent version, heartbeat and ownership.',proof:'workspace · client workspace\ndevice    · demo-laptop\nchannel   · authenticated'},
+      {title:'Check the local model',short:'Check local LLM',phase:'Initial setup',nodes:['agent','model','dashboard'],route:[['agent','model']],user:'Choose the local model API endpoint and start or install the model when required.',system:'Confirm that the API responds, the selected model is loaded and image requests are supported.',visible:'Model name, endpoint, health check and a precise setup error if unavailable.',proof:'endpoint · localhost / model API\nchecks   · reachable, loaded, image support\nstate    · ready'},
+      {title:'Create a browser profile',short:'Create profile',phase:'Profile setup',nodes:['dashboard','agent','browser','database'],route:[['dashboard','agent'],['agent','browser']],user:'Click Create profile and give it a recognizable name, such as Creator outreach.',system:'Create a profile record and a separate browser-data folder owned by this device.',visible:'Profile name, device, setup status and folder ownership.',proof:'profile_id · demo-profile\ndevice     · demo-laptop\nfolder     · profiles/demo-profile/\nstate      · setup required'},
+      {title:'Sign into the services',short:'Sign in locally',phase:'Profile setup',nodes:['browser','gmail','dashboard'],route:[['agent','browser']],user:'Open the setup browser. Sign into YouTube and LinkedIn. Connect Gmail if outreach will be used.',system:'Keep sessions in the persistent local profile. Complete any account verification in the browser.',visible:'Session readiness per service. Credentials and account tokens are excluded from the activity log.',proof:'YouTube · session checked\nLinkedIn · session checked\nGmail · connected when enabled'},
+      {title:'Configure the extensions',short:'Set up extensions',phase:'Profile setup',nodes:['browser','extensions'],route:[['browser','extensions']],user:'Install ContactOut and SalesQL in this profile, sign in and verify their panels load.',system:'Check extension presence and readiness in the same browser profile used for automation.',visible:'Installed extensions, versions and setup failures.',proof:'ContactOut · configured\nSalesQL · configured\nprofile · demo-profile'},
+      {title:'Validate and lock the profile',short:'Validate profile',phase:'Profile setup',nodes:['browser','agent','database'],route:[['browser','agent'],['agent','database']],user:'Close the setup browser and click Validate profile.',system:'Reopen the persistent profile for a session check. Permit one worker at a time to use its directory.',visible:'Ready or sign-in-required state. A busy profile cannot be assigned to a second worker.',proof:'profile · ready\nsetup browser · closed\nexclusive worker lock · available'},
+      {title:'Import creators and queue work',short:'Import creators',phase:'Run workflow',nodes:['dashboard','backend','database'],route:[['dashboard','backend'],['backend','database']],user:'Import a CSV or Excel file, select creators, and assign profiles or use automatic assignment.',system:'Validate rows, deduplicate creators and create durable tasks with unique IDs.',visible:'Valid rows, duplicates, queue position and profile assignment.',proof:'run_id · demo-run\ntask_id · demo-task\ninput · sample creator\nstate · queued'},
+      {title:'Start the run and preflight',short:'Start & preflight',phase:'Run workflow',nodes:['backend','agent','browser','model'],route:[['backend','agent'],['agent','browser'],['agent','model']],user:'Click Run Discovery. Follow each profile and creator in the activity panel.',system:'Check the agent connection, profile lock, sessions, model and local limits before assigning work.',visible:'Current creator, stage, attempt number, limits and blocking conditions.',proof:'task · demo-task\nattempt · 1\nchecks · device, session, model, limits\nstate · running'},
+      {title:'Discover on YouTube',short:'YouTube discovery',phase:'Run workflow',nodes:['agent','browser','web','artifacts'],route:[['agent','browser'],['browser','web']],user:'Follow the stage timeline. Use Stop if the run should end.',system:'Open the channel with random step delays, read the About panel and collect published emails and links.',visible:'Channel identity, discovered links, description evidence and reveal status.',proof:'method · YouTube\nstep delay · configured random range\nconfirmed contact found → skip later discovery\notherwise → continue fallback'},
+      {title:'Capture and local image analysis',short:'Capture & model',phase:'Run workflow',nodes:['browser','artifacts','model','agent'],route:[['browser','artifacts'],['artifacts','model'],['model','agent']],user:'Inspect the original capture, crop, OCR text, prompt and model response when needed.',system:'Save the original, crop the image area and extract instructions. Call the local model, validate returned selections and record the verification outcome.',visible:'Matching request/response evidence, model duration, random 1–2 second action waits and retry count.',proof:'task · demo-task\nartifacts · original.png, grid.png, OCR.txt\nexample model answer · 5, 6, 8\nresult · verification outcome recorded'},
+      {title:'Search linked websites',short:'Website fallback',phase:'Run workflow',nodes:['backend','browser','web','artifacts'],route:[['backend','agent'],['browser','web']],user:'Review the source links and evidence as they appear.',system:'If no confirmed contact was found, visit channel-linked sites and permitted search results within configured page limits.',visible:'Opened URLs, extracted contacts, identity evidence, search usage and failures.',proof:'method · websites and search\nentry · channel links, then web search\nconfirmed contact found → skip LinkedIn'},
+      {title:'Try ContactOut, then SalesQL',short:'LinkedIn fallback',phase:'Run workflow',nodes:['browser','extensions','artifacts'],route:[['browser','extensions'],['extensions','artifacts']],user:'Ensure the selected profile is the correct person and the extensions are ready.',system:'If needed, open LinkedIn and try ContactOut before SalesQL. Record panel opens, reveal clicks, emails and source identity.',visible:'Each extension’s attempts, outcomes and action counts. Reveal actions may consume provider credits.',proof:'order · ContactOut → SalesQL\nper profile · at most one open/reveal click each\ncounts · actions, not credit balances'},
+      {title:'Validate and save results',short:'Validate results',phase:'Review & outreach',nodes:['agent','backend','database','dashboard'],route:[['agent','backend'],['backend','database'],['database','dashboard']],user:'Review each email with its source and identity status.',system:'Deduplicate results, check email syntax and domain evidence, and save the result with its provenance.',visible:'Source URL, identity confidence, verification outcome and reasons for uncertainty.',proof:'sample · creator@example.com\nidentity · channel-linked evidence\nchecks · format and domain\ndeliverability · requires delivery evidence'},
+      {title:'Select outreach recipients',short:'Select recipients',phase:'Review & outreach',nodes:['dashboard','backend','database'],route:[['dashboard','backend'],['backend','database']],user:'Select recipients, review the message template and confirm sending.',system:'Create a send plan with recipient eligibility, daily caps and duplicate-send checks.',visible:'Selected recipients, rendered message and planned send count.',proof:'batch · demo-batch\nmessage · reviewed\nselection · explicit recipients\nstate · ready to send'},
+      {title:'Send through connected Gmail',short:'Send outreach',phase:'Review & outreach',nodes:['agent','gmail','backend','database'],route:[['agent','gmail'],['agent','backend']],user:'Send to the selected recipients and watch progress.',system:'Send with the connected account, configured pacing and daily limits. Store provider message IDs to reconcile retries.',visible:'Sent, queued and failed items; timestamps; message IDs; remaining local allowance.',proof:'send action · unique command ID\nmessage_id · saved after confirmation\nretry · reconcile before resending'},
+      {title:'Track delivery and export',short:'Track & export',phase:'Review & outreach',nodes:['gmail','database','dashboard'],route:[['gmail','agent'],['agent','database'],['database','dashboard']],user:'Inspect sending results, monitor bounces and export the evidence or results you need.',system:'Sync available delivery signals and produce reports. Keep sent, bounced and no-bounce-observed states distinct.',visible:'Delivery evidence, source attribution, usage totals and downloadable results.',proof:'delivery · sent / bounced / no bounce observed\nexports · results, usage, task timeline\nstate · completed'},
+      {title:'Resume after an interruption',short:'Recover & resume',phase:'Recovery',nodes:['database','agent','browser','dashboard'],route:[['agent','database'],['database','backend']],user:'Reconnect the laptop or resolve the reported condition, then resume the task.',system:'Reconcile the cloud job with the local execution journal. Resume from a safe checkpoint and check prior external actions before replay.',visible:'Disconnected versus failed, last completed stage, outstanding commands and recovery decisions.',proof:'checkpoint · last confirmed stage\ncommand IDs · reconciled\nprofile lock · reacquired\nexternal actions · checked before retry'},
+      {title:'Keep the product maintained',short:'Maintain & update',phase:'Recovery',nodes:['dashboard','agent','browser','model'],route:[['backend','agent']],user:'Use Settings to update model endpoints, prompts and limits. Renew sessions when required.',system:'Version configuration, update agent integrations and preserve profile folders and stored results through application updates.',visible:'Version history, changed settings, compatibility checks and affected tasks.',proof:'configuration · versioned\nprofiles · kept in application data\nmodel endpoint · configurable in dashboard'},
+      {title:'Review the deployment decision',short:'Choose deployment',phase:'Deployment',nodes:['dashboard','backend','agent','database','model'],route:[['dashboard','backend'],['backend','agent'],['agent','model']],user:'Compare Everything local and Hybrid, then choose the operating model to implement.',system:'Local deployment packages the backend with the agent. Hybrid hosts private workflow logic while browser execution and inference stay on the laptop.',visible:'Component placement, data ownership, local code visibility, connection requirements and update responsibilities.',proof:'local components · inspectable binaries/actions/prompts\nprivate business logic · hosted in hybrid\nexecution · requires awake client laptop'}
+    ];
+    const LAST = steps.length - 1;
+    const conditions = {
+      model:{step:2,label:'Model unavailable',user:'Start the local model service or correct its API endpoint, then retry the health check.',system:'Keep tasks pending until the required model capabilities are available.',visible:'Model connection error, last health check and affected task.',button:'Model ready, retry'},
+      signin:{step:8,label:'Sign-in required',user:'Open this profile’s setup browser and renew the expired session.',system:'Release the worker before setup. Revalidate the session and reacquire the profile lock before resuming.',visible:'Session-expired event and paused task checkpoint.',button:'Session renewed, resume'},
+      offline:{step:10,label:'Waiting for laptop',user:'Wake or reconnect the client laptop.',system:'Persist the last confirmed checkpoint. Reconcile any in-flight inference or browser action when the agent returns.',visible:'Last heartbeat, disconnected device and pending commands.',button:'Device reconnected, reconcile'},
+      extension:{step:12,label:'Extension unavailable',user:'Repair the extension setup or continue with the contacts already collected.',system:'Record the missing extension. Skip that integration without repeating prior credit-consuming reveals.',visible:'Extension error, skipped method and remaining available results.',button:'Skip integration, continue'}
+    };
+
+    // Remember mode, step and view between visits.
+    const STORE = 'automation-flow-state';
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch { saved = {}; }
+    const state = {
+      mode: saved.mode === 'local' ? 'local' : 'hybrid',
+      step: Number.isInteger(saved.step) ? Math.max(0, Math.min(LAST, saved.step)) : 0,
+      view: ['flow','dashboard','deploy'].includes(saved.view) ? saved.view : 'flow',
+      scenario: 'normal', resolved: false, playing: false
+    };
+    function remember() { try { localStorage.setItem(STORE, JSON.stringify({mode:state.mode, step:state.step, view:state.view})); } catch {} }
+
+    let timer = null;
+    const pause = () => { state.playing = false; clearTimeout(timer); timer = null; };
+    const blocked = () => conditions[state.scenario]?.step === state.step && !state.resolved;
+
+    const phaseFirst = [...new Set(steps.map(s => s.phase))].map(phase => ({phase, index: steps.findIndex(s => s.phase === phase)}));
+    phaseFirst.forEach(({phase, index}) => {
+      const b = document.createElement('button');
+      b.className = 'af-button'; b.textContent = phase;
+      b.addEventListener('click', () => go(index));
+      q('#af-phases').append(b);
+    });
+    steps.forEach((step, index) => {
+      const b = document.createElement('button');
+      b.className = 'af-step';
+      const n = document.createElement('b'); n.textContent = String(index + 1).padStart(2, '0');
+      const label = document.createElement('span'); label.textContent = step.short;
+      b.append(n, label);
+      b.addEventListener('click', () => go(index));
+      q('#af-steps').append(b);
+    });
+
+    function go(index) { pause(); state.step = Math.max(0, Math.min(LAST, index)); render(); remember(); }
+    function start() { if (state.step === LAST) state.step = 0; if (blocked()) return; state.playing = true; render(); schedule(); }
+    function schedule() {
+      clearTimeout(timer);
+      if (!state.playing) return;
+      timer = setTimeout(() => {
+        if (state.step < LAST) state.step++;
+        if (blocked() || state.step === LAST) pause();
+        render(); remember();
+        if (state.playing) schedule();
+      }, 5000);
+    }
+    function addFact(parent, name, value) {
+      const row = document.createElement('div');
+      const dt = document.createElement('dt'); dt.textContent = name;
+      const dd = document.createElement('dd'); dd.textContent = value;
+      row.append(dt, dd); parent.append(row);
+    }
+
+    function render() {
+      const s = steps[state.step], isBlocked = blocked(), condition = conditions[state.scenario];
+      const hybrid = state.mode === 'hybrid';
+      root.dataset.playing = String(state.playing);
+      all('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
+      q('#af-placement').textContent = hybrid ? 'Private backend online, execution on the client laptop' : 'Dashboard, backend, browser and model all on the client laptop';
+      q('#af-control-title').textContent = hybrid ? 'Your hosted application' : 'Application on the client laptop';
+      q('#af-control-location').textContent = hybrid ? 'Your infrastructure' : 'Local packaged application';
+      q('#af-storage-description').textContent = hybrid ? 'Cloud database: devices, events and results' : 'SQLite: tasks, events and results';
+      q('#af-connection').textContent = hybrid ? 'Agent opens an authenticated outbound connection' : 'Local dashboard talks to the local worker';
+      all('[data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === state.view)));
+      ['flow','dashboard','deploy'].forEach(v => q('#af-' + v).hidden = v !== state.view);
+      q('#af-deployment-choice').textContent = 'Reviewing ' + (hybrid ? 'hybrid deployment' : 'everything local');
+      const col = hybrid ? 3 : 2;
+      all('.af-table tr').forEach(tr => [...tr.children].forEach((cell, i) => cell.classList.toggle('is-chosen', i === col - 1)));
+
+      q('#af-play').textContent = state.playing ? 'Pause walkthrough' : state.step === LAST ? 'Replay walkthrough' : 'Play walkthrough';
+      q('#af-play').disabled = isBlocked;
+      q('#af-prev').disabled = state.step === 0;
+      q('#af-next').disabled = state.step === LAST;
+      q('#af-position').textContent = 'Step ' + (state.step + 1) + ' of ' + steps.length;
+      q('#af-stage-phase').textContent = s.phase;
+      q('#af-stage-title').textContent = s.title;
+      q('#af-stage-state').textContent = isBlocked ? condition.label : state.playing ? 'Simulation playing' : state.step === LAST ? 'Ready for your deployment decision' : 'Reviewing this step';
+      q('#af-stage-state').style.color = isBlocked ? 'var(--af-amber)' : 'var(--af-teal)';
+
+      let user = s.user, system = s.system, visible = s.visible;
+      if (!hybrid && state.step === 1) {
+        user = 'Open the installed application and create or select the local workspace.';
+        system = 'Register the local workspace and device. The dashboard and worker communicate on the same laptop.';
+        visible = 'Local application health, workspace and device identity.';
+      }
+      if (isBlocked) { user = condition.user; system = condition.system; visible = condition.visible; }
+      q('#af-user-action').textContent = user;
+      q('#af-system-action').textContent = system;
+      q('#af-visible').textContent = visible;
+      q('#af-proof').textContent = isBlocked ? 'task · demo-task\nstate · ' + condition.label + '\ncheckpoint · preserved\nnext action · explicit recovery' : s.proof;
+      q('#af-following').textContent = state.step === LAST ? 'Your decision sets the first implementation milestone.' : steps[state.step + 1].title;
+      q('#af-resolve').hidden = !isBlocked;
+      if (isBlocked) q('#af-resolve').textContent = condition.button;
+
+      all('.af-phase-nav button').forEach((b, i) => b.setAttribute('aria-pressed', String(phaseFirst[i].phase === s.phase)));
+      all('.af-step').forEach((b, i) => {
+        if (i === state.step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+        b.classList.toggle('af-done', i < state.step);
+      });
+      q('#af-progress').setAttribute('aria-valuenow', state.step + 1);
+      q('#af-progress-fill').style.width = ((state.step + 1) / steps.length * 100) + '%';
+      all('[data-node]').forEach(node => node.classList.toggle('af-active', s.nodes.includes(node.dataset.node)));
+
+      const st = state.step;
+      const signals = {
+        dashboard: st < 7 ? 'Setup in progress' : 'Run timeline available',
+        backend: st < 7 ? 'Setup checks' : st < 17 ? 'Stage ' + (st + 1) : 'Checkpoint recorded',
+        database: st < 3 ? 'Device record' : st < 7 ? 'Profile metadata' : st < 17 ? 'Task and event journal' : 'Results and audit trail',
+        agent: st === 0 ? 'Installation' : st === 1 ? 'Pairing' : 'Connected',
+        browser: st < 3 ? 'Profile not created' : st < 6 ? 'Setup in progress' : 'Persistent profile ready',
+        model: st < 2 ? 'Check pending' : 'Local API ready',
+        artifacts: st < 10 ? 'Waiting for capture' : 'Evidence linked to task',
+        web: st < 9 ? 'Not started' : st === 9 ? 'Reading channel' : 'Source evidence available',
+        extensions: st < 5 ? 'Setup pending' : st < 12 ? 'Configured' : 'Attempts recorded',
+        gmail: st < 14 ? 'Connect for outreach' : st === 14 ? 'Choose recipients' : st === 15 ? 'Sending to selected recipients' : 'Delivery signals tracked'
+      };
+      if (isBlocked) {
+        signals.agent = state.scenario === 'offline' ? 'Disconnected' : 'Waiting for resolution';
+        if (state.scenario === 'model') signals.model = 'Unavailable';
+        if (state.scenario === 'signin') signals.browser = 'Sign-in required';
+        if (state.scenario === 'extension') signals.extensions = 'Unavailable';
+      }
+      all('[data-signal]').forEach(n => n.textContent = signals[n.dataset.signal]);
+      q('#af-d-device').textContent = signals.agent;
+      q('#af-d-profile').textContent = signals.browser;
+      q('#af-d-stage').textContent = isBlocked ? condition.label : s.short;
+
+      const inspection = q('#af-inspection'); inspection.replaceChildren();
+      [['Device','demo-laptop'],['Profile',st < 3 ? 'Not created' : 'demo-profile'],['Run',st < 7 ? 'Not started' : 'demo-run'],['Task',st < 7 ? 'Not created' : 'demo-task'],['Current stage',s.title],['Checkpoint',st > 0 ? steps[st - 1].short : 'Installation'],['ContactOut opens',st >= 12 ? '1 illustrative open' : 'Not attempted'],['SalesQL opens',st >= 12 ? '1 illustrative open' : 'Not attempted']]
+        .forEach(([k, v]) => addFact(inspection, k, v));
+      const log = q('#af-log'); log.replaceChildren();
+      const from = Math.max(0, st - 5);
+      steps.slice(from, st + 1).forEach((step, i) => {
+        const li = document.createElement('li');
+        const time = document.createElement('time'); time.textContent = 'T+' + String((from + i) * 5).padStart(2, '0') + 's';
+        const text = document.createElement('span');
+        text.textContent = step.title + (step === s && isBlocked ? ' · ' + condition.label : ' · ' + (step === s ? 'current stage' : 'checkpoint'));
+        li.append(time, text); log.append(li);
+      });
+      requestAnimationFrame(drawWires);
+    }
+
+    // Draw the active routes between nodes, and send a small envelope along each one.
+    function drawWires() {
+      if (state.view !== 'flow') return;
+      const map = q('#af-map'), wires = q('#af-wires'), mail = q('#af-mail'), bounds = map.getBoundingClientRect();
+      for (const svg of [wires, mail]) { svg.replaceChildren(); svg.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`); }
+      steps[state.step].route.forEach(([from, to], i) => {
+        const a = q('[data-node="' + from + '"]').getBoundingClientRect(), b = q('[data-node="' + to + '"]').getBoundingClientRect();
+        const sameRow = Math.abs(a.top - b.top) < 8;
+        let path;
+        if (sameRow) {
+          // bow underneath the row so the line stays visible between the cards
+          const x1 = a.left + a.width / 2 - bounds.left, x2 = b.left + b.width / 2 - bounds.left;
+          const y = Math.max(a.bottom, b.bottom) - bounds.top, bow = 13;
+          path = `M ${x1} ${y} C ${x1} ${y + bow}, ${x2} ${y + bow}, ${x2} ${y}`;
+        } else {
+          const down = b.top > a.top;
+          const x1 = a.left + a.width / 2 - bounds.left, y1 = (down ? a.bottom : a.top) - bounds.top;
+          const x2 = b.left + b.width / 2 - bounds.left, y2 = (down ? b.top : b.bottom) - bounds.top;
+          const mid = (y1 + y2) / 2;
+          path = `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
+        }
+        const p = document.createElementNS(SVG, 'path');
+        p.setAttribute('d', path); p.setAttribute('class', 'af-wire');
+        wires.append(p);
+
+        const env = document.createElementNS(SVG, 'g');
+        env.setAttribute('class', 'af-env');
+        env.innerHTML = '<rect class="af-env-shadow" x="-8" y="-4" width="18" height="12" rx="2"/>' +
+                        '<rect x="-9" y="-6" width="18" height="12" rx="2"/><path d="M-8 -5 L0 1 L8 -5"/>';
+        if (reduceMotion) {
+          const pt = p.getPointAtLength(p.getTotalLength() / 2);
+          env.setAttribute('transform', `translate(${pt.x} ${pt.y})`);
+        } else {
+          const motion = document.createElementNS(SVG, 'animateMotion');
+          motion.setAttribute('path', path);
+          motion.setAttribute('dur', '2.4s');
+          motion.setAttribute('begin', (i * 0.5) + 's');
+          motion.setAttribute('repeatCount', 'indefinite');
+          motion.setAttribute('keyPoints', '0;1;1');
+          motion.setAttribute('keyTimes', '0;0.8;1');
+          motion.setAttribute('calcMode', 'spline');
+          motion.setAttribute('keySplines', '0.45 0 0.3 1;0 0 1 1');
+          env.append(motion);
+        }
+        mail.append(env);
+      });
+    }
+
+    q('#af-play').addEventListener('click', () => { if (state.playing) { pause(); render(); } else start(); remember(); });
+    q('#af-prev').addEventListener('click', () => go(state.step - 1));
+    q('#af-next').addEventListener('click', () => go(state.step + 1));
+    all('[data-mode]').forEach(b => b.addEventListener('click', () => { state.mode = b.dataset.mode; render(); remember(); }));
+    all('[data-view]').forEach(b => b.addEventListener('click', () => { pause(); state.view = b.dataset.view; render(); remember(); }));
+    q('#af-scenario').addEventListener('change', e => {
+      pause(); state.scenario = e.target.value; state.resolved = false;
+      if (state.scenario !== 'normal') state.step = conditions[state.scenario].step;
+      render(); remember();
+    });
+    q('#af-resolve').addEventListener('click', () => { state.resolved = true; state.step = Math.min(LAST, state.step + 1); render(); remember(); });
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => requestAnimationFrame(drawWires)).observe(q('#af-map'));
+    document.addEventListener('visibilitychange', () => { if (document.hidden && state.playing) { pause(); render(); } });
+    // fonts change card heights; redraw the routes once they have loaded
+    document.fonts?.ready.then(() => requestAnimationFrame(drawWires));
+    render();
+  })();
+  </script>
+</body>
+</html>

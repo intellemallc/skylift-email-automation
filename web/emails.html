@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outreach | Creator desk</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/console.css"></head><body><header id="app-header"></header><main id="main" class="app-main" tabindex="-1">
+<header class="page-heading"><div><h1>Prepare outreach</h1><p>Connect Gmail, import your discovered emails, and select the recipients for your message.</p></div><a class="btn btn-quiet" href="/#records">Back to discovery</a></header>
+<ol class="journey" aria-label="Workflow"><li><a href="/settings"><span class="step-number">1</span>Set up workspace</a></li><li><a href="/"><span class="step-number">2</span>Discover emails</a></li><li><a href="/emails" aria-current="step"><span class="step-number">3</span>Review &amp; reach out</a></li></ol>
+<section class="panel" aria-labelledby="h-gmail">
+        <div class="section-title"><span class="step-number">1</span><div><h2 id="h-gmail">Connect your sending account</h2><p>Messages are sent through your Gmail account.</p></div></div>
+        <p class="help" id="gmail-state">Checking…</p>
+        <div class="actions">
+          <button class="btn" id="btn-connect">Connect Gmail</button>
+          <button class="btn btn-quiet" id="btn-bounces">Check bounces</button>
+        </div>
+        <p class="meter" id="gmail-meter"></p>
+      </section><section aria-label="Delivery summary" aria-labelledby="h-ledger">
+      <h2 id="h-ledger" class="sr">Delivery summary</h2>
+      <div class="ledger-row" id="ledger"></div>
+      <p class="ledger-note">No bounce doesn't prove the mailbox exists or that the creator reads it. Bounces usually arrive within minutes, sometimes a day later.</p>
+    </section><div class="recipient-grid"><section class="panel" aria-labelledby="h-list">
+      <div class="panel-head">
+        <div class="section-title"><span class="step-number">2</span><div><h2 id="h-list">Review your recipients</h2><p>Select the addresses you want to email.</p></div></div>
+        <div class="filters" id="filters" role="tablist" aria-label="Filter by delivery status"></div>
+      </div>
+      <div class="actions" style="margin-bottom:14px"><button class="btn btn-quiet" type="button" id="btn-import">Import discovered emails</button></div><details id="manual-addresses" style="margin-top:18px"><summary>Add addresses manually</summary>
+
+        <form class="add-form" id="add-form" novalidate>
+          <label for="add-text">One or more addresses</label>
+          <textarea id="add-text" rows="4" placeholder="biz@creator.com, team@studio.co"></textarea>
+          <label for="add-name">Creator name (optional)</label>
+          <input id="add-name" autocomplete="off" placeholder="Used for {name} in your message">
+          <p class="form-error" id="add-error" role="alert" hidden></p>
+          <p class="form-ok" id="add-ok" role="status" hidden></p>
+          <div class="actions">
+            <button class="btn btn-go" type="submit" id="btn-add">Add and check</button>
+
+          </div>
+        </form>
+      </details><div class="bulk" id="bulk">
+        <span id="bulk-count">Nothing selected</span>
+        <button class="btn btn-quiet btn-small" data-bulk="recheck">Check again</button>
+        <button class="btn btn-quiet btn-small" data-bulk="remove">Remove</button>
+        <a class="link" href="/download/emails.csv">Download emails.csv</a>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="emails-table">
+          <thead><tr>
+            <th><input type="checkbox" id="select-all" aria-label="Select all shown"></th>
+            <th>Email</th><th>Creator</th><th>Domain check</th>
+            <th>Delivery</th><th>Why</th><th>Sent</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="empty" id="emails-empty">No recipients yet. Import discovered emails or add addresses manually above.</p>
+      </div>
+    </section><section class="panel compose-panel" aria-labelledby="h-compose">
+        <div class="section-title"><span class="step-number">3</span><div><h2 id="h-compose">Write your message</h2><p>Review recipients and the message before sending.</p></div></div>
+        <form class="add-form" id="compose" novalidate>
+          <p class="help">Edit your message below. A final confirmation shows the recipients before sending.</p>
+          <label for="sender">Your name (signs the email)</label>
+          <input id="sender" autocomplete="name" placeholder="Saeed Ahmad">
+          <label for="subject">Subject</label>
+          <input id="subject" autocomplete="off">
+          <label for="body">Message</label>
+          <textarea id="body" rows="12"></textarea>
+          <p class="drop-sub">{first_name|there} becomes the creator's first name, or "there" if unknown. {name}, {email} and {sender_name} work too.</p>
+          <details><summary>Resending options</summary><label class="check"><input type="checkbox" id="resend"> Include addresses already sent</label></details>
+          <p class="form-error" id="compose-error" role="alert" hidden></p>
+          <div class="actions">
+            <button class="btn btn-go" type="submit" id="btn-send">Send</button>
+            <button class="btn btn-quiet" type="button" id="btn-reset">Use the original text</button>
+            <button class="btn btn-quiet" type="button" id="btn-stop-send" hidden>Stop sending</button>
+          </div>
+          <p class="meter" id="send-target"></p>
+          <p class="meter" id="outbox-meter"></p>
+        </form>
+      </section></div></main><dialog class="confirm" id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title">Send emails?</h2>
+      <p id="confirm-text"></p>
+      <ul class="skip-list" id="confirm-skipped"></ul>
+      <div class="actions">
+        <button class="btn btn-go" value="send" id="confirm-send">Send</button>
+        <button class="btn btn-quiet" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog><div class="toast" id="toast" role="status" aria-live="polite" hidden></div><script src="/console.js"></script><script src="/emails.js"></script></body></html>

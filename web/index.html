@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discover | Creator Desk</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/console.css">
+  <link rel="stylesheet" href="/discovery.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main id="main" class="app-main discovery-main" tabindex="-1">
+    <header class="discovery-heading">
+      <div><h1>Find creator emails</h1><p>Import a file, select creators, and run discovery.</p></div>
+      <button id="activity-toggle" class="btn btn-quiet" type="button" aria-expanded="false" aria-controls="activity">Activity &amp; logs <span aria-hidden="true">›</span></button>
+    </header>
+
+    <div class="discovery-workspace" id="discovery-workspace">
+      <div class="discovery-content">
+        <section class="panel import-panel" aria-labelledby="import-heading">
+          <div class="discovery-panel-heading">
+            <span class="panel-icon" aria-hidden="true">↑</span>
+            <div><h2 id="import-heading">Import creators</h2><p>CSV or Excel with <strong>Creator Name</strong> and <strong>YouTube Link</strong> columns.</p></div>
+            <a class="link" href="/sample.csv">Sample CSV <span aria-hidden="true">↓</span></a>
+          </div>
+          <label class="drop csv-drop" id="drop">
+            <span>Drop a CSV or Excel file here</span>
+            <input type="file" id="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" aria-label="Choose a CSV or Excel file">
+          </label>
+          <div class="import-result" id="import-result" hidden>
+            <p id="import-summary" role="status"></p>
+            <details id="import-issues" hidden>
+              <summary id="import-issues-title"></summary>
+              <ol id="import-rows"></ol>
+            </details>
+          </div>
+          <details class="add-single"><summary>Add one creator</summary>
+            <form class="add-form" id="add-form">
+              <label for="add-name">Creator name</label><input id="add-name" name="name" required>
+              <label for="add-url">YouTube link or handle</label><input id="add-url" name="youtube_url" required>
+              <p class="form-error" id="add-error" role="alert" hidden></p>
+              <div class="actions"><button type="submit" class="btn btn-quiet">Add creator</button></div>
+            </form>
+          </details>
+        </section>
+
+        <section class="panel profile-panel" id="profiles" aria-labelledby="profiles-heading">
+          <div class="records-heading">
+            <div><h2 id="profiles-heading">Profiles</h2><p class="help" id="profile-capacity">Loading profiles…</p></div>
+            <a class="link" href="/settings#profile">Manage profiles</a>
+          </div>
+          <div id="profile-list" class="profile-list"></div>
+        </section>
+
+        <section class="panel records-panel" id="records" aria-labelledby="records-heading">
+          <div class="records-heading">
+            <div><h2 id="records-heading">Creators</h2><p class="help" id="records-status" role="status"></p></div>
+            <div class="record-actions">
+              <button id="run-discovery" class="btn btn-run" type="button" disabled>Run Discovery</button>
+              <button id="stop-discovery" class="btn btn-quiet" type="button" hidden>Stop discovery</button>
+            </div>
+          </div>
+          <div class="creator-toolbar">
+            <label class="check"><input type="checkbox" id="select-all-creators"> Select all creators</label>
+            <span id="selection-count" role="status">0 selected</span>
+            <label class="sr" for="assign-profile">Assign selected creators</label>
+            <select id="assign-profile" disabled><option value="" disabled selected>Assign profile…</option></select>
+            <label class="sr" for="creator-filter">Filter creators</label>
+            <select id="creator-filter"><option value="all">All creators</option><option value="review">Needs review</option><option value="failed">Failed</option></select>
+          </div>
+          <div class="table-wrap">
+            <table class="grid" id="tasks-table">
+              <thead><tr><th><span class="sr">Select</span></th><th>Creator</th><th>Profile</th><th>Status</th><th>Direct Search</th><th>LinkedIn</th><th>YouTube</th><th class="num">Emails</th><th><span class="sr">Actions</span></th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p class="empty" id="tasks-empty">Import a file to get started.</p>
+          </div>
+          <footer class="creator-pagination">
+            <div class="record-actions">
+              <button id="previous-page" class="btn btn-quiet btn-small" type="button" disabled>Previous</button>
+              <button id="next-page" class="btn btn-quiet btn-small" type="button" disabled>Next</button>
+            </div>
+            <a class="link" href="/download/results.csv">Export all emails</a>
+          </footer>
+        </section>
+      </div>
+
+      <aside class="activity-panel panel" id="activity" aria-labelledby="activity-title" hidden>
+        <div class="records-heading"><h2 id="activity-title">Activity &amp; logs</h2><button class="btn btn-quiet btn-small" id="close-activity" type="button">Collapse</button></div>
+        <div id="live-executions"></div>
+        <p class="help" id="logs-status" role="status"></p>
+        <ol id="execution-logs" class="log-lines" role="log" aria-label="Recent execution events"></ol>
+        <a class="link" href="/observability">Full run history <span aria-hidden="true">↗</span></a>
+      </aside>
+    </div>
+  </main>
+
+  <dialog class="confirm creator-dialog" id="creator-details" aria-labelledby="detail-title">
+    <div class="records-heading">
+      <div><h2 id="detail-title">Creator results</h2><p class="help" id="detail-status"></p></div>
+      <form method="dialog"><button class="btn btn-quiet btn-small">Close</button></form>
+    </div>
+    <div id="detail-review"></div>
+    <div class="records-heading detail-email-heading"><h3>Discovered emails</h3><button class="btn btn-quiet btn-small" id="copy-all-emails" type="button">Copy all emails</button></div>
+    <div id="detail-emails"></div>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="/console.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
