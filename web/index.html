@@ -61,17 +61,19 @@
               <button id="stop-discovery" class="btn btn-quiet" type="button" hidden>Stop discovery</button>
             </div>
           </div>
+          <p class="help" id="auto-outreach-note" hidden>Automatic Gmail outreach is on. Finished runs send the saved message to eligible discovered and guessed addresses.</p>
           <div class="creator-toolbar">
             <label class="check"><input type="checkbox" id="select-all-creators"> Select all creators</label>
             <span id="selection-count" role="status">0 selected</span>
             <label class="sr" for="assign-profile">Assign selected creators</label>
             <select id="assign-profile" disabled><option value="" disabled selected>Assign profile…</option></select>
+            <button id="delete-creators" class="btn btn-quiet btn-small" type="button" disabled>Delete selected</button>
             <label class="sr" for="creator-filter">Filter creators</label>
             <select id="creator-filter"><option value="all">All creators</option><option value="review">Needs review</option><option value="failed">Failed</option></select>
           </div>
           <div class="table-wrap">
             <table class="grid" id="tasks-table">
-              <thead><tr><th><span class="sr">Select</span></th><th>Creator</th><th>Profile</th><th>Status</th><th>Direct Search</th><th>LinkedIn</th><th>YouTube</th><th class="num">Emails</th><th><span class="sr">Actions</span></th></tr></thead>
+              <thead><tr><th><span class="sr">Select</span></th><th>Creator</th><th>Profile</th><th>Status</th><th>Direct Search</th><th>LinkedIn</th><th>YouTube</th><th>Guess Emails</th><th class="num">Emails</th><th>Email Verification</th><th><span class="sr">Actions</span></th></tr></thead>
               <tbody></tbody>
             </table>
             <p class="empty" id="tasks-empty">Import a file to get started.</p>
@@ -104,6 +106,15 @@
     <div id="detail-review"></div>
     <div class="records-heading detail-email-heading"><h3>Discovered emails</h3><button class="btn btn-quiet btn-small" id="copy-all-emails" type="button">Copy all emails</button></div>
     <div id="detail-emails"></div>
+    <div id="detail-guesses"></div>
+  </dialog>
+  <dialog class="confirm" id="delete-creators-dialog" aria-labelledby="delete-creators-title" aria-describedby="delete-creators-text">
+    <h2 id="delete-creators-title">Delete selected creators?</h2>
+    <p id="delete-creators-text"></p>
+    <form method="dialog" class="actions">
+      <button class="btn btn-quiet" value="cancel" autofocus>Cancel</button>
+      <button class="btn btn-stop" value="delete">Delete</button>
+    </form>
   </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
   <script src="/console.js"></script>

@@ -10,6 +10,7 @@ import mimetypes
 import os
 import time
 import webbrowser
+from collections import Counter
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse, unquote
@@ -21,7 +22,7 @@ from core import task_manager as tm
 from core import usage_tracker as usage
 from core import ui_settings
 from core import hosted_model, model_service, profiles, observability as obs, runtime_settings
-from discovery import common, youtube
+from discovery import common, email_guessing, youtube
 from core.runner import Runner
 from core.discovery_pool import pool
 from core.application import single_instance
@@ -46,24 +47,80 @@ def _settings_view() -> dict:
                        "gmail": settings.gmail_send_delay_sec}, "captcha_provider": settings.captcha_provider}
 
 
-def _tasks_view(task_rows=None) -> list[dict]:
+def _contact_status(result: dict, recipient: dict, in_progress: str = "") -> dict:
+    delivery = recipient.get("delivery_status") or "not_sent"
+    if delivery == "not_sent":
+        delivery = result.get("delivery_status") or delivery
+    sent_at = recipient.get("sent_at", "")
+    sent = bool(sent_at or recipient.get("gmail_message_id") or result.get("gmail_message_id")
+                or delivery in {"no_bounce_yet", "bounced", "rejected", "delayed"})
+    automatic = recipient.get("automatic_outreach_status", "")
+    if automatic == "queued" and not in_progress and not sent:
+        automatic = "interrupted"
+    elif automatic == "submitting" and not in_progress and not sent:
+        automatic = "uncertain"
+    return {"verification_status": recipient.get("verification_status") or result.get("verification_status") or "pending",
+            "domain_status": recipient.get("domain_status", ""), "delivery_status": delivery, "sent": sent,
+            "sent_at": sent_at, "bounce_code": recipient.get("bounce_code", ""),
+            "bounce_reason": recipient.get("bounce_reason", ""), "outreach_removed": bool(recipient.get("removed_at")),
+            "outreach_state": in_progress or automatic, "outreach_reason": recipient.get("automatic_outreach_reason", "")}
+
+
+def _creator_contacts(creator_ids: set[str], outreach=None, in_progress=None) -> dict[str, list[dict]]:
+    if not creator_ids:
+        return {}
+    if outreach is None:
+        outreach = {tm.normalize_email(row["email"]): row for row in store.read_rows("emails")}
+    in_progress = in_progress or {}
+    contacts: dict[str, list[dict]] = {}
+    for result in store.read_rows("results"):
+        cid = result["creator_id"]
+        if cid not in creator_ids:
+            continue
+        email = tm.normalize_email(result["email"])
+        contact_status = _contact_status(result, outreach.get(email, {}), in_progress.get(email, ""))
+        contacts.setdefault(cid, []).append({**result, "email": email, **contact_status})
+    return contacts
+
+
+def _tasks_view(task_rows=None, contacts=None) -> list[dict]:
     creators = {c["creator_id"]: c for c in store.read_rows("input")}
-    found: dict[str, int] = {}
-    for r in store.read_rows("results"):
-        found[r["creator_id"]] = found.get(r["creator_id"], 0) + 1
+    tasks = task_rows if task_rows is not None else store.read_rows("tasks")
+    task_sources = [(task, tm.source_status(task)) for task in tasks]
+    prior_guesses = email_guessing.saved_summaries({task["creator_id"] for task, sources in task_sources
+                                                   if task["status"] != tm.QUEUED and email_guessing.METHOD not in sources})
+    if contacts is None:
+        contacts = _creator_contacts({task["creator_id"] for task, _ in task_sources})
     rows = []
-    for t in task_rows if task_rows is not None else store.read_rows("tasks"):
+    for t, sources in task_sources:
         c = creators.get(t["creator_id"], {})
         channel_url = tm.normalize_youtube_url(c.get("youtube_url", ""))
         issues = [{**issue, "url": youtube.about_url(channel_url) if channel_url and issue["method"] == "youtube" else channel_url}
                   for issue in tm.pending_review(t)]
         status = "partial" if t["status"] == tm.COMPLETED and issues else t["status"]
-        sources = tm.source_status(t)
         for issue in issues:
             sources.setdefault(issue["method"], {"status": "failed", "emails": 0})
+        if email_guessing.METHOD not in sources:
+            guess = prior_guesses.get(t["creator_id"])
+            if t["status"] == tm.RUNNING and t["current_step"].startswith(f"{email_guessing.METHOD}:"):
+                guess = {"status": "running", "emails": 0}
+            if guess is None:
+                guess = {"status": "disabled" if not settings.email_guessing_enabled else
+                         "pending" if t["status"] in {tm.QUEUED, tm.RUNNING, tm.PAUSED} else "not_run", "emails": 0}
+            sources[email_guessing.METHOD] = guess
+        elif settings.email_guessing_enabled and sources[email_guessing.METHOD]["status"] == "disabled":
+            sources[email_guessing.METHOD]["status"] = "pending" if t["status"] == tm.QUEUED else "not_run"
+        guess = sources[email_guessing.METHOD]
+        if t["status"] in {tm.QUEUED, tm.PAUSED} and guess["status"] == "running":
+            guess.update(status="pending", message="The previous execution was interrupted.")
+        emails = contacts.get(t["creator_id"], [])
+        checks = Counter(row["verification_status"] for row in emails)
+        passed = checks["unknown"] + checks["verified"]
+        flagged = checks["invalid"] + checks["risky"]
         rows.append({**t, "name": c.get("name", ""), "youtube_url": channel_url or "",
                      "review_issues": issues, "sources": sources, "status": status,
-                     "emails": found.get(t["creator_id"], 0)})
+                     "emails": len(emails), "email_checks": {"passed": passed, "flagged": flagged,
+                                                            "pending": len(emails) - passed - flagged}})
     return rows
 
 
@@ -84,9 +141,10 @@ def _monitor() -> dict:
     tasks = store.read_rows("tasks")
     discovery = pool.snapshot(runner, tasks)
     outbox = gmail.outbox.snapshot()
-    return {"discovery": discovery, "review": sum(bool(tm.pending_review(row)) for row in tasks),
+    return {"discovery": discovery, "automatic_outreach": settings.auto_outreach_enabled,
+            "review": sum(bool(tm.pending_review(row)) for row in tasks),
             "failed": sum(row["status"] == tm.FAILED and not row["reviewed_at"] for row in tasks),
-            "bounces": sum(row["delivery_status"] == "bounced" for row in store.read_rows("emails")),
+            "bounces": sum(row["delivery_status"] == "bounced" for row in verifier.visible_rows()),
             "alerts": [*discovery["alerts"], *([obs.redact(outbox["last_error"])] if outbox["last_error"] else [])]}
 
 
@@ -172,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
                                    "counts": tm.counts(), "usage": usage.summary(),
                                    "profile_locked": bm.profile_locked(), "discovery_active": pool.active()})
             if path == "/api/emails":
-                return self._json(store.read_rows("emails"))
+                return self._json(verifier.visible_rows())
             if path == "/api/template":
                 return self._json(gmail.load_template())
             if path == "/api/gmail/status":
@@ -232,11 +290,19 @@ class Handler(BaseHTTPRequestHandler):
                 record = tm.get_task(task_id)
                 if record is None:
                     return self._error("Creator not found.", 404)
-                task = _tasks_view([record])[0]
-                verified = {row["email"]: row["verification_status"] for row in store.read_rows("emails")}
-                emails = [{**row, "verification_status": verified.get(row["email"], row["verification_status"])}
-                          for row in store.read_rows("results") if row["creator_id"] == task["creator_id"]]
-                return self._json({"creator": task, "emails": emails})
+                cid = record["creator_id"]
+                in_progress = gmail.outbox.recipient_states()
+                outreach = {tm.normalize_email(row["email"]): row for row in store.read_rows("emails")}
+                contacts = _creator_contacts({cid}, outreach, in_progress)
+                task = _tasks_view([record], contacts)[0]
+                emails = contacts.get(cid, [])
+                guesses = email_guessing.details(cid, {row["email"] for row in emails})
+                guesses["contacts"] = {address: _contact_status({}, outreach.get(address, {}), in_progress.get(address, ""))
+                                       for address in guesses["emails"]}
+                guess_source = task["sources"][email_guessing.METHOD]
+                if guess_source["status"] in {"failed", "skipped", "running"} or not guesses.get("status"):
+                    guesses.update(status=guess_source["status"], message=guess_source.get("message", ""))
+                return self._json({"creator": task, "emails": emails, "guesses": guesses})
             if path == "/api/results":
                 return self._json(_results_view())
             if path == "/api/logs":
@@ -253,7 +319,8 @@ class Handler(BaseHTTPRequestHandler):
                 name = path.removeprefix("/download/").removesuffix(".csv")
                 if name not in store.SCHEMAS:
                     return self._error("Unknown file", 404)
-                return self._send(200, store.to_csv_text(name).encode("utf-8"), "text/csv; charset=utf-8",
+                rows = verifier.visible_rows() if name == "emails" else None
+                return self._send(200, store.to_csv_text(name, rows).encode("utf-8"), "text/csv; charset=utf-8",
                                   {"Content-Disposition": f'attachment; filename="{name}.csv"'})
             if path == "/sample.csv":
                 return self._send(200, SAMPLE_CSV.read_bytes(), "text/csv; charset=utf-8",
@@ -314,6 +381,24 @@ class Handler(BaseHTTPRequestHandler):
                     profiles.require_known(profile_id)
                 with pool.edit_creators(ids):
                     tm.assign_profile(ids, profile_id)
+                return self._json({"ok": True})
+            if path == "/api/discovery/delete":
+                if self.headers.get_content_type() != "application/json":
+                    return self._error("Creator deletion requires a JSON request.", 415)
+                ids = _selected_ids(self._json_body())
+                with pool.edit_creators(ids):
+                    deleted = tm.delete_creators(ids)
+                return self._json({"deleted": deleted})
+            if path == "/api/discovery/confirm-guess":
+                data = self._json_body()
+                task_id, email, source_url = (data.get(key) for key in ("task_id", "email", "source_url"))
+                if not all(isinstance(value, str) and value.strip() for value in (task_id, email, source_url)):
+                    raise ValueError("Choose an email suggestion and enter its public source URL.")
+                with pool.edit_creators([task_id]):
+                    task = tm.get_task(task_id)
+                    if not task or task["status"] == tm.RUNNING:
+                        raise ValueError("Wait for this creator's discovery to finish before confirming an email.")
+                    email_guessing.confirm(task["creator_id"], email, source_url.strip())
                 return self._json({"ok": True})
             if path == "/api/discovery/resolve":
                 data = self._json_body()

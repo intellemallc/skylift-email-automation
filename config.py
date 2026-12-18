@@ -113,6 +113,9 @@ class Settings:
     method_linkedin: bool = _bool("METHOD_LINKEDIN", True)
     # Skip the remaining methods once an email with confirmed identity is found.
     stop_when_found: bool = _bool("STOP_WHEN_FOUND", True)
+    email_guessing_enabled: bool = _bool("EMAIL_GUESSING_ENABLED", False)
+    email_guess_count: int = min(10, max(1, _int("EMAIL_GUESS_COUNT", 5)))
+    groq_api_key: str = field(default=os.environ.get("GROQ_API_KEY", "").strip(), repr=False)
 
     # Web search for direct search and LinkedIn lookup, as a priority list:
     # google | exa | google,exa | exa,google | off
@@ -138,6 +141,7 @@ class Settings:
     operator_emails: str = os.environ.get("OPERATOR_EMAILS", "").strip()
 
     # Gmail outreach (Emails page)
+    auto_outreach_enabled: bool = _bool("AUTO_OUTREACH_ENABLED", False)
     gmail_daily_send_limit: int = _int("GMAIL_DAILY_SEND_LIMIT", 50) or 50
     gmail_send_delay_sec: float = _float("GMAIL_SEND_DELAY_SEC", 30.0)
     # Your name for {sender_name} in the email template

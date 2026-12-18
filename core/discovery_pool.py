@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from config import settings
 from core import browser_manager as browser, csv_storage as store, observability as obs, profiles, task_manager as tasks
 from core.runner import Runner
+from verification import automatic_outreach, gmail_monitor as gmail
 
 
 def _memory_mb() -> tuple[int, int] | None:
@@ -55,13 +56,14 @@ class DiscoveryPool:
         self._waiting: dict[str, list[str]] = {}
         self._reserved: dict[str, str] = {}
         self._stopping = False
+        self._finishing = False
         self._finished = 0
         self._total = 0
         self._alerts: list[str] = []
 
     def active(self) -> bool:
         with self._lock:
-            return bool(self._waiting or self._workers)
+            return bool(self._waiting or self._workers or self._finishing)
 
     def uses_profile(self, profile_id: str) -> bool:
         with self._lock:
@@ -106,7 +108,7 @@ class DiscoveryPool:
                 worker = self._workers.get(key)
                 if worker:
                     profile.update(worker.execution_snapshot())
-            return {"active": self.active(), "stopping": self._stopping and self.active(),
+            return {"active": self.active(), "stopping": self._stopping and self.active(), "finishing": self._finishing,
                     "profiles": profile_rows, "reserved": dict(self._reserved), "running": len(self._workers),
                     "total": self._total, "finished": self._finished + sum(w._finished_count for w in self._workers.values()),
                     "alerts": self._alerts[-5:], "capacity": capacity()}
@@ -183,6 +185,7 @@ class DiscoveryPool:
             return {"total": self._total, "profiles": {key: len(ids) for key, ids in self._waiting.items()}}
 
     def _schedule(self):
+        processed = {}
         while True:
             with self._lock:
                 for profile_id, worker in list(self._workers.items()):
@@ -190,6 +193,8 @@ class DiscoveryPool:
                         continue
                     worker.shutdown()
                     self._finished += worker._finished_count
+                    processed.update((task_id, profile_id) for task_id
+                                     in worker._processed_tasks[:worker._finished_count])
                     if worker.last_error:
                         self._alerts.append(f"{profiles.display_name(profile_id)}: {obs.redact(worker.last_error)}")
                     self._workers.pop(profile_id)
@@ -214,9 +219,31 @@ class DiscoveryPool:
                         for task_id in task_ids:
                             self._reserved.pop(task_id, None)
                 if not self.active():
-                    return
+                    if not settings.auto_outreach_enabled or self._stopping or not processed:
+                        return
+                    self._finishing = True
+                    self._reserved = processed
+                    break
             self._wake.wait(0.2)
             self._wake.clear()
+
+        try:
+            automatic_outreach.send_for_tasks(set(processed), self._enqueue_outreach)
+        except Exception as exc:
+            message = f"Automatic outreach could not finish: {obs.redact(exc)}"
+            with self._lock:
+                self._alerts.append(message)
+            obs.event(message, "warn", method="gmail", step="auto_outreach")
+        finally:
+            with self._lock:
+                self._reserved = {}
+                self._finishing = False
+
+    def _enqueue_outreach(self, subject: str, body: str, recipients: list[str]) -> dict:
+        with self._lock:
+            if self._stopping:
+                raise RuntimeError("Discovery was stopped before automatic outreach was queued.")
+            return gmail.outbox.enqueue(subject, body, recipients, False, automatic=True)
 
     def stop(self):
         with self._lock:

@@ -5,7 +5,7 @@ secrets/gmail_credentials.json, then click Connect Gmail on the Emails page.
 The token is stored in secrets/gmail_token.json (never in CSV files).
 
 Sending rules:
-  * only explicitly selected addresses whose domains accept mail
+  * selected recipients or recipients from an enabled automatic outreach run
   * an address is sent to once unless "send again" is chosen
   * daily cap (GMAIL_DAILY_SEND_LIMIT) and a pause between messages (GMAIL_SEND_DELAY_SEC)
 
@@ -33,6 +33,7 @@ from core import observability as obs
 from core import csv_storage as store
 from core import usage_tracker as usage
 from core.task_manager import now_iso
+from verification import email_verifier as verifier
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly"]
 SECRETS = ROOT_DIR / "secrets"
@@ -157,9 +158,12 @@ def sender_name() -> str:
     return (ui_settings.load().get("sender_name") or settings.outreach_sender_name).strip()
 
 
-def load_template() -> dict:
+def load_template(*, require_saved=False) -> dict:
     from core import ui_settings
     data = ui_settings.load()
+    if require_saved and not (str(data.get("email_subject") or "").strip()
+                              and str(data.get("email_body") or "").strip()):
+        raise RuntimeError("Save an outreach subject and message before using automatic sending.")
     return {"subject": data.get("email_subject") or DEFAULT_SUBJECT,
             "body": data.get("email_body") or DEFAULT_BODY,
             "default_subject": DEFAULT_SUBJECT, "default_body": DEFAULT_BODY,
@@ -195,6 +199,11 @@ class Outbox:
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
+    def recipient_states(self) -> dict[str, str]:
+        with self._lock:
+            return {**{job["email"]: "queued" for job in self._queue},
+                    **({self.current: "sending"} if self.current else {})}
+
     def stop(self) -> None:
         with self._lock:
             self._queue.clear()
@@ -207,34 +216,50 @@ class Outbox:
 
     @staticmethod
     def _blocked(row, allow_resend):
-        if row is None:
+        if row is None or row.get("removed_at"):
             return "not in the list"
         if row["format_ok"] != "true" or row["domain_status"] not in SENDABLE_DOMAIN:
             return "domain can't receive mail"
         if row["delivery_status"] in {"bounced", "rejected", "delayed"}:
             return f"delivery is {row['delivery_status']}"
-        if row["sent_at"] and not allow_resend:
+        if (row["sent_at"] or row.get("gmail_message_id") or row["delivery_status"] == "no_bounce_yet") and not allow_resend:
             return "already sent"
         return ""
 
-    def _plan(self, emails: list[str], allow_resend: bool) -> dict:
+    def _plan(self, emails: list[str], allow_resend: bool, *, automatic=False) -> dict:
         if not isinstance(emails, list) or any(not isinstance(email, str) for email in emails):
             raise ValueError("Select recipients before sending.")
         rows = {r["email"]: r for r in store.read_rows("emails")}
         reserved = {job["email"] for job in self._queue} | {self.current}
+        used_mailboxes = set()
+        if automatic:
+            used_mailboxes.update(verifier.mailbox_key(email) for email in reserved)
+            used_mailboxes.update(verifier.mailbox_key(email) for email, row in rows.items()
+                                  if row["sent_at"] or row["gmail_message_id"] or row.get("removed_at")
+                                  or row["automatic_outreach_status"] in {"submitting", "uncertain"}
+                                  or row["delivery_status"] in {"no_bounce_yet", "bounced", "rejected", "delayed"})
         send, skipped = [], []
         for e in dict.fromkeys(email.strip().lower() for email in emails):
             reason = "already scheduled" if e in reserved else self._blocked(rows.get(e), allow_resend)
+            if automatic and not reason:
+                if rows[e]["verification_status"] == "risky":
+                    reason = "address was flagged as risky"
+                elif rows[e]["automatic_outreach_status"] in {"submitting", "uncertain"}:
+                    reason = "previous Gmail submission could not be confirmed"
+                elif verifier.mailbox_key(e) in used_mailboxes:
+                    reason = "mailbox already contacted, removed, or selected"
             if reason:
                 skipped.append({"email": e, "reason": reason})
             else:
                 send.append(e)
+                if automatic:
+                    used_mailboxes.add(verifier.mailbox_key(e))
         room = max(0, settings.gmail_daily_send_limit - sends_today() - len(self._queue) - bool(self.current))
         for e in send[room:]:
             skipped.append({"email": e, "reason": "over today's send limit"})
         return {"send": send[:room], "skipped": skipped}
 
-    def enqueue(self, subject: str, body: str, emails: list[str], allow_resend: bool) -> dict:
+    def enqueue(self, subject: str, body: str, emails: list[str], allow_resend: bool, *, automatic=False) -> dict:
         subject, body = (subject or "").strip(), (body or "").strip()
         if not subject or not body:
             raise ValueError("Write a subject and a message first.")
@@ -243,9 +268,15 @@ class Outbox:
         if _credentials() is None:
             raise RuntimeError("Gmail isn't connected. Click Connect Gmail first.")
         with self._lock:
-            plan = self._plan(emails, allow_resend)
+            plan = self._plan(emails, allow_resend, automatic=automatic)
+            if automatic:
+                verifier.record_automatic_outreach({
+                    **{entry["email"]: ("skipped", entry["reason"]) for entry in plan["skipped"]},
+                    **{address: ("queued", "") for address in plan["send"]},
+                })
             for e in plan["send"]:
-                self._queue.append({"email": e, "subject": subject, "body": body, "allow_resend": allow_resend})
+                self._queue.append({"email": e, "subject": subject, "body": body,
+                                    "allow_resend": allow_resend, "automatic": automatic})
             self._stop = False
             if plan["send"] and not self.running():
                 self.sent_this_batch = 0
@@ -286,22 +317,32 @@ class Outbox:
                 obs.event(self.last_error, "error", method="gmail", step="send")
                 with self._lock:  # stop the batch on errors (quota, auth) rather than hammering
                     self._queue.clear()
+                if job.get("automatic"):
+                    outcome = ("uncertain", "Check Gmail Sent before resending this address.") if job.get("submitted") else (
+                        "failed", "Gmail stopped sending. See Outreach activity.")
+                    verifier.record_automatic_outreach({job["email"]: outcome})
 
     def _send_one(self, service, job: dict) -> bool:
         row = next((r for r in store.read_rows("emails") if r["email"] == job["email"]), None)
         if reason := self._blocked(row, job["allow_resend"]):
             obs.event(f"Skipped {job['email']}: {reason}", "warn", method="gmail", step="send")
+            if job.get("automatic"):
+                verifier.record_automatic_outreach({job["email"]: ("skipped", reason)})
             return False
         msg = EmailMessage()
         msg["To"] = row["email"]
         msg["Subject"] = _render(job["subject"], row)
         msg.set_content(_render(job["body"], row))
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+        if job.get("automatic"):
+            verifier.record_automatic_outreach({job["email"]: ("submitting", "")})
+            job["submitted"] = True
         sent = service.users().messages().send(userId="me", body={"raw": raw}).execute()
-        usage.record("gmail", "send", "", "gmail", searches=1)
         _update_email(row["email"], subject=msg["Subject"], gmail_message_id=sent["id"],
                       gmail_thread_id=sent.get("threadId", ""), sent_at=now_iso(),
-                      delivery_status="no_bounce_yet", bounce_code="", bounce_reason="")
+                      delivery_status="no_bounce_yet", bounce_code="", bounce_reason="",
+                      automatic_outreach_status="", automatic_outreach_reason="")
+        usage.record("gmail", "send", "", "gmail", searches=1)
         return True
 
 
@@ -390,7 +431,7 @@ def check_bounces() -> dict:
     """Read recent bounce notifications and update delivery status of sent addresses."""
     service = _service()
     rows = store.read_rows("emails")
-    sent = {r["email"]: r for r in rows if r["sent_at"]}
+    sent = {r["email"]: r for r in rows if r["sent_at"] or r["gmail_message_id"]}
     by_thread = {r["gmail_thread_id"]: r["email"] for r in sent.values() if r["gmail_thread_id"]}
     ids, token = [], None
     while len(ids) < 500:

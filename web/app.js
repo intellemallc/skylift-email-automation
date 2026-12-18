@@ -1,20 +1,31 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const methods = {direct_search: "Direct Search", linkedin: "LinkedIn", youtube: "YouTube", discovery: "Discovery"};
+const discoveryMethods = {direct_search: "Direct Search", linkedin: "LinkedIn", youtube: "YouTube", email_guessing: "Guess Emails"};
+const methods = {...discoveryMethods, discovery: "Discovery"};
 const sourceLabels = {
   youtube_description: "YouTube description", youtube_business_email: "YouTube business contact",
   direct_search: "Website", exa_answer: "Exa Answer", linkedin_contactout: "LinkedIn · ContactOut",
   linkedin_salesql: "LinkedIn · SalesQL", linkedin_extension: "LinkedIn",
   manual_youtube: "YouTube · Manual", manual_linkedin: "LinkedIn · Manual",
   manual_direct_search: "Direct Search · Manual", manual_discovery: "Manual discovery",
+  manual_email_guess: "Confirmed email suggestion",
 };
 const overallLabels = {
   queued: "Pending", paused: "Pending", running: "Running", completed: "Completed",
   partial: "Partially Completed", failed: "Failed",
 };
 const sourceStates = {pending: "Pending", running: "Running", completed: "Completed", failed: "Failed",
-  skipped: "Skipped", disabled: "Off"};
+  skipped: "Skipped", disabled: "Off", not_run: "Not run"};
+const deliveryStates = {
+  no_bounce_yet: ["Sent · No bounce yet", "completed"], bounced: ["Sent · Bounced", "failed"],
+  rejected: ["Sent · Rejected", "failed"], delayed: ["Sent · Delayed", "partial"],
+};
+const outreachStates = {
+  queued: ["Queued to send", "running"], sending: ["Sending", "running"],
+  skipped: ["Not sent · Skipped", "partial"], failed: ["Not sent · Failed", "failed"],
+  interrupted: ["Not sent · Queue stopped", "partial"], uncertain: ["Send status unconfirmed", "partial"],
+};
 const importTypes = {
   csv: "text/csv", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel",
 };
@@ -33,6 +44,14 @@ let logKey = "";
 let executionKey = "";
 let renderKey = "";
 let detail;
+let detailTask;
+let detailRequest = 0;
+let detailPending = false;
+const detailKeys = new Map();
+let emailSyncing = false;
+let lastEmailSync = 0;
+let emailSyncError = "";
+let creatorsToDelete = [];
 let toastTimer;
 
 function node(tag, props = {}, ...children) {
@@ -86,8 +105,27 @@ function sourceChip(task, method) {
   const source = task.sources[method];
   if (current?.method === method && source?.status === "pending") return chip("Running", "running");
   if (!source) return chip(task.status === "queued" ? "Pending" : "—", "pending");
+  if (method === "email_guessing") {
+    const label = source.status === "completed" ? (source.emails ? `${source.emails} guessed` : "No guesses")
+      : source.reason === "no_domain" ? "No business domain" : source.reason === "no_email" ? "No email found" : sourceStates[source.status];
+    const pill = chip(label, source.status);
+    if (source.message) pill.title = source.message;
+    return pill;
+  }
   const label = source.status === "completed" && source.emails === 0 ? "No email" : (sourceStates[source.status] || "—");
   return chip(label, source.status);
+}
+
+function verificationChip(task) {
+  const {passed, flagged, pending} = task.email_checks;
+  if (!task.emails) return chip("No emails", "pending");
+  let pill;
+  if (flagged) pill = chip(`${flagged} to review`, "partial");
+  else if (!passed) pill = chip("Pending", "pending");
+  else if (pending) pill = chip(`${passed}/${task.emails} checked`, "running");
+  else pill = chip("Domain OK", "completed");
+  pill.title = `${passed} passed · ${flagged} invalid or risky · ${pending} pending`;
+  return pill;
 }
 
 function creatorRow(task) {
@@ -108,8 +146,9 @@ function creatorRow(task) {
     node("td", {}, profile ? profileName(profile) : "Automatic",
       task.assigned_profile && !task.preferred_profile && !reserved(task.task_id) ? node("small", {class: "data"}, "Last used") : null),
     node("td", {}, chip(overallLabels[status] || "Pending", status)),
-    ...Object.keys(methods).slice(0, 3).map(method => node("td", {}, sourceChip(task, method))),
+    ...Object.keys(discoveryMethods).map(method => node("td", {}, sourceChip(task, method))),
     node("td", {class: "num"}, String(task.emails)),
+    node("td", {}, verificationChip(task)),
     node("td", {}, button("View Results", () => showDetails(task.task_id))));
 }
 
@@ -161,7 +200,9 @@ function renderControls() {
   $("run-discovery").disabled = busy || importing || active || !selection.size || invalid;
   $("stop-discovery").hidden = !active;
   $("stop-discovery").disabled = busy || Boolean(monitor?.discovery.stopping);
+  $("auto-outreach-note").hidden = !monitor?.automatic_outreach;
   $("assign-profile").disabled = busy || !selection.size || invalid;
+  $("delete-creators").disabled = busy || importing || !selection.size || invalid;
 }
 
 function populateAssignments(profiles) {
@@ -192,10 +233,10 @@ function renderProfiles(discovery) {
 function renderExecutions() {
   if (!activityOpen || !monitor) return;
   const profiles = monitor.discovery.profiles.filter(profile => profile.progress);
-  const key = JSON.stringify(profiles);
+  const key = JSON.stringify([profiles, monitor.discovery.finishing]);
   if (executionKey === key) return;
   executionKey = key;
-  $("live-executions").replaceChildren(...profiles.map(profile => {
+  const cards = profiles.map(profile => {
     const progress = profile.progress;
     const bar = node("progress", {max: Math.max(1, progress.total), value: progress.finished, "aria-label": profile.name + " progress"});
     const current = profile.current;
@@ -208,7 +249,9 @@ function renderExecutions() {
         node("div", {class: "record-actions"},
           button("Continue", () => decide(profile.profile_id, "resume")),
           button("Skip step", () => decide(profile.profile_id, "skip")))) : null);
-  }));
+  });
+  if (monitor.discovery.finishing) cards.push(node("p", {class: "help"}, "Checking recipients before automatic outreach."));
+  $("live-executions").replaceChildren(...cards);
 }
 
 async function decide(profile_id, decision) {
@@ -356,13 +399,14 @@ function groupEmails(rows) {
   for (const row of rows) {
     const address = row.email.trim().toLowerCase();
     if (!addresses.has(address)) addresses.set(address, {email: address, sources: new Set(),
-      urls: new Set(), verified: row.verification_status});
+      urls: new Set(), verification: row, delivery: row});
     const item = addresses.get(address);
     for (const source of row.source.split(";").filter(Boolean)) item.sources.add(sourceLabels[source] || source);
     if (row.source.split(";").some(source => source && source !== "exa_answer")) {
       for (const url of (row.source_url || "").split(";").filter(url => /^https?:\/\//i.test(url))) item.urls.add(url);
     }
-    if (row.verification_status && row.verification_status !== "pending") item.verified = row.verification_status;
+    if (row.verification_status !== "pending") item.verification = row;
+    if (row.sent && !item.delivery.sent) item.delivery = row;
   }
   const groups = new Map();
   for (const item of addresses.values()) {
@@ -373,26 +417,120 @@ function groupEmails(rows) {
   return {addresses: [...addresses.keys()], groups};
 }
 
+function emailStatus(item) {
+  const check = item.verification;
+  const delivery = item.delivery;
+  const verification = {
+    unknown: [check.domain_status === "a_record_only" ? "Domain may receive mail" : "Domain OK", "completed"],
+    verified: ["Verified", "completed"], invalid: ["Invalid address or domain", "failed"],
+    risky: ["Risky address", "partial"], pending: ["Verification pending", "pending"],
+  };
+  const [label, state] = verification[check.verification_status] || verification.pending;
+  const [deliveryLabel, deliveryState] = deliveryStates[delivery.delivery_status]
+    || (delivery.sent ? ["Sent", "completed"] : outreachStates[delivery.outreach_state] || ["Not sent", "pending"]);
+  const checked = chip(label, state);
+  if (check.verification_status === "unknown") checked.title = "The mail domain passed the DNS check. The mailbox is unconfirmed.";
+  const sent = chip(deliveryLabel, deliveryState);
+  if (delivery.sent_at) sent.title = `Sent ${Desk.date(delivery.sent_at)}`;
+  return node("div", {class: "email-status"}, checked, sent,
+    delivery.outreach_removed ? chip("Removed from Outreach", "pending") : null);
+}
+
+function renderDiscoveredEmails(groups) {
+  return [...groups].map(([label, items]) => node("section", {class: "email-source"}, node("h3", {}, label),
+    ...items.map(item => node("div", {class: "detail-email"},
+      node("div", {}, node("strong", {}, item.email), node("p", {class: "help"}, [...item.sources].join(" · "),
+        item.sources.size > 1 ? ` · ${item.sources.size} sources` : ""),
+        emailStatus(item),
+        item.delivery.bounce_reason ? node("p", {class: "help"}, [item.delivery.bounce_code, item.delivery.bounce_reason].filter(Boolean).join(" ")) : null,
+        !item.delivery.sent && item.delivery.outreach_reason ? node("p", {class: "help"}, item.delivery.outreach_reason) : null,
+        ...[...item.urls].map((url, index) => link(item.urls.size === 1 ? "View source ↗" : `Source ${index + 1} ↗`, url, true))),
+      button("Copy", () => copy(item.email))))));
+}
+
+function updateDetailSection(id, data, render) {
+  const key = JSON.stringify(data);
+  if (detailKeys.get(id) === key) return;
+  detailKeys.set(id, key);
+  $(id).replaceChildren(...render());
+}
+
+function renderGuesses(creator, guesses) {
+  if (!guesses.status) return [];
+  const items = guesses.emails.map((email, index) => {
+    const contact = guesses.contacts[email];
+    const id = `guess-source-${index}`;
+    const input = node("input", {id, type: "url", required: true, placeholder: "https://…"});
+    const save = node("button", {type: "submit", class: "btn btn-small"}, "Save confirmed email");
+    const feedback = node("p", {class: "form-error", role: "alert"});
+    const form = node("form", {class: "manual-source-form"}, node("label", {htmlFor: id}, "Public page where you found this email"),
+      input, node("div", {class: "record-actions"}, save), feedback);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      save.disabled = true;
+      feedback.textContent = "";
+      try {
+        await Desk.api("/api/discovery/confirm-guess", {task_id: creator.task_id, email, source_url: input.value});
+        toast("Email confirmed and saved.");
+        await Promise.all([showDetails(creator.task_id, false), refreshList()]);
+      } catch (error) { feedback.textContent = error.message; }
+      finally { save.disabled = false; }
+    });
+    return node("div", {class: "guess-item"},
+      node("div", {class: "detail-email"},
+        node("div", {}, node("strong", {}, email), node("p", {class: "help"}, "Guessed"),
+          emailStatus({verification: contact, delivery: contact}),
+          contact.bounce_reason ? node("p", {class: "help"}, [contact.bounce_code, contact.bounce_reason].filter(Boolean).join(" ")) : null,
+          !contact.sent && contact.outreach_reason ? node("p", {class: "help"}, contact.outreach_reason) : null),
+        button("Copy", () => copy(email))),
+      creator.status === "running" ? null : node("details", {}, node("summary", {}, "Confirm from source"), form));
+  });
+  const statusMessages = {disabled: "Enable automatic suggestions in Settings → Email guessing.",
+    not_run: "Run discovery for this creator to generate suggestions.", pending: "Waiting for the other discovery methods.",
+    running: "Generating email suggestions…"};
+  const message = guesses.message || statusMessages[guesses.status] || (items.length
+    ? "These suggestions are based on addresses found for this creator." : "No additional email addresses to suggest.");
+  return [node("section", {class: "email-source"}, node("h3", {}, "Email guesses"),
+    node("p", {class: guesses.status === "failed" ? "form-error" : "help"}, message), ...items)];
+}
+
 async function showDetails(taskId, open = true) {
+  const request = ++detailRequest;
+  detailPending = true;
   try {
-    const {creator, emails} = await Desk.api("/api/discovery/details?" + new URLSearchParams({task_id: taskId}));
+    const {creator, emails, guesses} = await Desk.api("/api/discovery/details?" + new URLSearchParams({task_id: taskId}));
+    if (request !== detailRequest) return;
+    if (detailTask !== taskId) detailKeys.clear();
+    detailTask = taskId;
     const {addresses, groups} = groupEmails(emails);
     detail = addresses;
     $("detail-title").textContent = creator.name || "Creator results";
     $("detail-status").textContent = overallLabels[creator.status] + " · " + addresses.length + " email" + (addresses.length === 1 ? "" : "s");
-    $("detail-review").replaceChildren(...manualReview(creator));
+    updateDetailSection("detail-review", creator.review_issues, () => manualReview(creator));
     $("copy-all-emails").disabled = !addresses.length;
-    $("detail-emails").replaceChildren(...[...groups].map(([label, items]) =>
-      node("section", {class: "email-source"}, node("h3", {}, label),
-        ...items.map(item => node("div", {class: "detail-email"},
-          node("div", {}, node("strong", {}, item.email), node("p", {class: "help"},
-            [...item.sources].join(" · ") + " · " + (item.verified || "pending").replaceAll("_", " "),
-            item.sources.size > 1 ? ` · ${item.sources.size} sources` : ""),
-          ...[...item.urls].map((url, index) => link(item.urls.size === 1 ? "View source ↗" : `Source ${index + 1} ↗`, url, true))),
-          button("Copy", () => copy(item.email)))))));
-    if (!addresses.length) $("detail-emails").append(node("p", {class: "empty"}, "No emails discovered."));
+    updateDetailSection("detail-emails", emails, () => addresses.length
+      ? renderDiscoveredEmails(groups) : [node("p", {class: "empty"}, "No emails discovered.")]);
+    updateDetailSection("detail-guesses", [guesses, creator.status], () => renderGuesses(creator, guesses));
     if (open && !$("creator-details").open) $("creator-details").showModal();
-  } catch (error) { toast(error.message, true); }
+  } catch (error) { if (request === detailRequest && open) toast(error.message, true); }
+  finally { if (request === detailRequest) detailPending = false; }
+}
+
+async function syncEmailChecks() {
+  if (emailSyncing || Date.now() - lastEmailSync < 4000) return;
+  emailSyncing = true;
+  lastEmailSync = Date.now();
+  try {
+    const {added} = await Desk.syncDiscoveredEmails();
+    emailSyncError = "";
+    if (added) {
+      refreshList();
+      if (detailTask && !detailPending) showDetails(detailTask, false);
+    }
+  } catch (error) {
+    if (error.message !== emailSyncError) toast(`Could not check discovered emails. ${error.message}`, true);
+    emailSyncError = error.message;
+  } finally { emailSyncing = false; }
 }
 
 async function changeSelection(checked) {
@@ -462,6 +600,23 @@ $("assign-profile").addEventListener("change", event => {
   event.currentTarget.value = "";
   if (value) runAction("assign", {task_ids: [...selection], profile_id: value === "auto" ? "" : value}, () => toast("Profile assignment saved."));
 });
+$("delete-creators").addEventListener("click", () => {
+  creatorsToDelete = [...selection];
+  const count = creatorsToDelete.length;
+  $("delete-creators-text").textContent = `Delete ${count} ${count === 1 ? "creator" : "creators"} and their saved Discovery results? Manage saved recipients in Outreach.`;
+  const dialog = $("delete-creators-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+});
+$("delete-creators-dialog").addEventListener("close", event => {
+  const ids = creatorsToDelete;
+  creatorsToDelete = [];
+  if (event.currentTarget.returnValue !== "delete") return;
+  runAction("delete", {task_ids: ids}, result => {
+    for (const id of ids) selection.delete(id);
+    toast(`Deleted ${result.deleted} ${result.deleted === 1 ? "creator" : "creators"}.`);
+  });
+});
 $("run-discovery").addEventListener("click", () => runAction("run", {task_ids: [...selection]}, result => {
   selection.clear();
   toast("Discovery started for " + result.total + " creators.");
@@ -469,6 +624,7 @@ $("run-discovery").addEventListener("click", () => runAction("run", {task_ids: [
 }));
 $("stop-discovery").addEventListener("click", () => runAction("stop", {}, () => toast("Discovery is stopping.")));
 $("copy-all-emails").addEventListener("click", () => copy(detail.join("\n")));
+$("creator-details").addEventListener("close", () => { detailRequest++; detailTask = ""; detailPending = false; });
 window.addEventListener("hashchange", () => { viewFromUrl(); page = 1; refreshList(); });
 document.addEventListener("desk-monitor", event => {
   monitor = event.detail;
@@ -477,6 +633,9 @@ document.addEventListener("desk-monitor", event => {
   renderControls();
   refreshList();
   refreshLogs();
+  syncEmailChecks();
+  if (detailTask && !detailPending && $("creator-details").open) showDetails(detailTask, false);
 });
 viewFromUrl();
 refreshList();
+syncEmailChecks();

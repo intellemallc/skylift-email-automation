@@ -71,6 +71,9 @@
 .email-source { margin-top:10px; border-top:1px solid var(--line); }
 .email-source h3 { margin:7px 0; }
 .detail-email { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 0; overflow-wrap:anywhere; }
+.email-status { display:flex; flex-wrap:wrap; gap:5px; margin:5px 0; }
+.guess-item { margin-top:8px; padding:6px 10px 9px; border:1px solid var(--line); border-radius:8px; }
+.guess-item .form-error:empty { display:none; }
 
 @media(max-width:1080px) {
   .discovery-workspace.activity-open { grid-template-columns:minmax(0,1fr); }

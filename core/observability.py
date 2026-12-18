@@ -30,7 +30,7 @@ def context() -> dict:
 
 def redact(value) -> str:
     text = str(value)
-    for secret in (settings.model_api_key, settings.captcha_api_key, settings.exa_api_key):
+    for secret in (settings.model_api_key, settings.captcha_api_key, settings.exa_api_key, settings.groq_api_key):
         if secret and secret != "not-needed":
             text = text.replace(secret, "[redacted]")
     return text

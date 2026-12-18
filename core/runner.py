@@ -21,7 +21,7 @@ from core import task_manager as tm
 from core import usage_tracker as usage
 from core import observability as obs, profiles, ui_settings
 from discovery import common
-from discovery import direct_search, linkedin
+from discovery import direct_search, email_guessing, linkedin
 from discovery import youtube as yt
 
 # Identity statuses that tie an email to this creator (used by STOP_WHEN_FOUND)
@@ -452,6 +452,9 @@ class Runner:
         enabled = ui_settings.enabled_methods()
         self._source_status = {method: {"status": "pending" if method in enabled else "disabled", "emails": 0}
                                for method in tm.METHODS}
+        self._source_status[email_guessing.METHOD] = {
+            "status": "pending" if settings.email_guessing_enabled else "disabled", "emails": 0,
+        }
         obs.bind(task_id=task_id, creator_id=creator["creator_id"], attempt=attempts, method="", step="start")
         tm.update_task(task_id, status=tm.RUNNING, assigned_profile=self.profile_id,
                        current_step="start", attempts=attempts, error="", source_status=json.dumps(self._source_status))
@@ -463,6 +466,8 @@ class Runner:
             prior_issues = [] if task.get("reviewed_at") else tm.review_issues(task)
             found, notes, issues, _ = self._run_methods(page, task_id, creator, prior_issues=prior_issues)
             useful = found or any(source["status"] == "completed" for source in self._source_status.values())
+            if settings.email_guessing_enabled:
+                self._guess_emails(task_id, creator)
             status = (tm.PARTIAL if useful else tm.FAILED) if issues else tm.COMPLETED
             self._record_outcome(task_id, status, issues, notes=() if found else notes)
             if issues:
@@ -506,6 +511,9 @@ class Runner:
                 self.state = BUSY
 
     def _record_outcome(self, task_id: str, status: str, issues: list[dict], *, notes=(), **fields) -> None:
+        guessing = self._source_status[email_guessing.METHOD]
+        if guessing["status"] == "pending":
+            guessing.update(status="skipped", message="Discovery ended before email guessing could run.")
         for issue in issues:
             method = issue["method"]
             if method in self._source_status:
@@ -531,8 +539,9 @@ class Runner:
         retry_methods = {issue["method"] for issue in prior_issues}
         issues = [issue for issue in prior_issues if issue["method"] not in methods and issue["method"] != "discovery"]
         uses_browser = page is not None
+        stop_when_found = settings.stop_when_found and not settings.email_guessing_enabled
         for method in methods:
-            if method not in retry_methods and settings.stop_when_found and self._has_confirmed(cid):
+            if method not in retry_methods and stop_when_found and self._has_confirmed(cid):
                 self._source_status[method] = {"status": "skipped", "emails": 0}
                 self.log(f"{creator['name']}: confirmed email already found, skipping {method}")
                 notes.append(f"{method}: skipped, email already found")
@@ -619,6 +628,29 @@ class Runner:
                 hooks.finish(method_state)
                 obs.timing(method, "total", method_started, kind="method", status=method_state)
         return found, notes, issues, ran
+
+    def _guess_emails(self, task_id: str, creator: dict) -> None:
+        hooks = _Hooks(self, task_id, email_guessing.METHOD, uses_browser=False)
+        source = self._source_status[email_guessing.METHOD]
+        source["status"] = "running"
+        status = "failed"
+        try:
+            hooks.step("prepare_evidence")
+            tm.update_task(task_id, source_status=json.dumps(self._source_status))
+            result = email_guessing.suggest(creator, hooks)
+            status = result["status"]
+            source.update(email_guessing.source_summary(result))
+            message = result["message"] or f"{len(result['emails'])} suggestion(s) saved for review."
+            self.log(f"{creator['name']}: Email guessing: {message}", "warn" if status == "failed" else "info")
+        except yt.StopRun:
+            status = "cancelled"
+            source.update(status="pending", message="Email guessing was stopped before it finished.")
+            raise
+        except Exception as exc:
+            source.update(status="failed", message="Email guessing could not finish. See Activity & logs.")
+            self.log(f"{creator['name']}: Email guessing could not finish ({type(exc).__name__}).", "warn")
+        finally:
+            hooks.finish(status)
 
     def _has_confirmed(self, creator_id: str) -> bool:
         from core import csv_storage as store

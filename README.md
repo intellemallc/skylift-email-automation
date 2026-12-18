@@ -27,13 +27,17 @@ Browser fixture tests are opt-in with `$env:RUN_BROWSER_TESTS="1"`. They require
 1. Select or create a profile in **Settings**, then use **Open setup browser** to connect its accounts. Choose and save the discovery methods you plan to use.
 2. In **Discover**, import a CSV, XLSX, or XLS file. Include **Creator Name** and **YouTube Link** in the first row of each data sheet. The older `name` and `youtube_url` headers work too. Uploads can be up to 10 MB, and expanded XLSX workbooks can be up to 128 MB. The import shows row errors and skips channels already in the list.
 3. Select individual creators or **Select all creators** across every page. Use **Assign profile** to set a profile for the selection or leave assignment automatic. Click **Run Discovery**. Open **Activity & logs** to follow execution and respond to browser prompts.
-4. Open **View Results** for a creator to review sources, check verification status, and copy the discovered emails. In **Outreach**, import the contacts, explicitly select your recipients, and review the message before sending.
+4. Check **Email Verification** in the creator list, then open **View Results** to see each address’s source, verification, and delivery status. Discovered addresses and confirmed suggestions appear in **Outreach** automatically after address checks. Select your recipients and review the message before sending.
 
 If a provider request fails or YouTube verification cannot finish, discovery records the source and continues where possible. Use **Needs review** to find affected creators. In **View Results**, enter a manually found email or choose **Checked, no email** for that source. The creator becomes **Completed** once the remaining failed sources have been checked.
 
 Each executing profile has its own browser directory and worker. Configure **Maximum simultaneous profiles** under **Settings → Runtime settings → Discovery limits and pacing**. The default is one. The scheduler applies the lower of the configured limit and the logical CPU count, and starts one profile at a time when available RAM is below the displayed reserve. Increase the configured limit after checking actual profile workloads, including extensions and provider limits.
 
 To use Exa for contact discovery, select **Websites & search** and set the provider to **Exa Answer** in **Settings**. Add your key under **Runtime settings → Credentials**. With Websites & search as the only selected method, discovery runs without opening a browser. Exa searches for one public business email per creator. The app saves an address that appears in a cited source.
+
+In **Settings → Email guessing**, enter a Groq API key, choose the maximum suggestions per creator (1–10, default 5), enable automatic suggestions, and save runtime settings. After the enabled sources finish, Discovery sends the creator name, channel link, and discovered email addresses to Groq. One discovered address is enough to make a request. **View Results → Email guesses** shows the suggestions and their outreach status.
+
+To send automatically, connect Gmail, save a subject and message in **Outreach**, and enable **Send automatically after discovery** under **Settings → Gmail outreach**. After a Dashboard run finishes, eligible discovered addresses and new guesses from that run go to the Gmail queue. The normal domain checks, delivery suppression, daily cap, and pacing apply. **View Results** shows each address’s queued, skipped, or delivery status.
 
 ## Diagnostics and model setup
 

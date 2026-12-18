@@ -140,6 +140,17 @@ def _openai_client(endpoint: str, key: str, headers: dict, timeout: float):
                                                 if name.lower() != "authorization"})
 
 
+def structured_text(base_url: str, key: str, model: str, messages: list[dict], schema: dict) -> dict:
+    with _openai_client(base_url, key, {}, 20) as client:
+        reply = client.chat.completions.create(
+            model=model, messages=messages, max_completion_tokens=1200,
+            response_format={"type": "json_schema", "json_schema": schema},
+        )
+    if not reply.choices or reply.choices[0].finish_reason != "stop":
+        raise ValueError("The model returned an incomplete response.")
+    return json.loads(reply.choices[0].message.content or "")
+
+
 def _openai_completion(endpoint: str, payload: dict, headers: dict, key: str, timeout: float) -> dict:
     phase = "creating SDK client"
     parts, chunks, finish_reason = [], 0, None

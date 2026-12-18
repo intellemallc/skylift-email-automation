@@ -12,6 +12,7 @@ verification_status:
 from __future__ import annotations
 
 import re
+from threading import Lock
 
 import dns.exception
 import dns.resolver
@@ -32,6 +33,7 @@ FREE_WEBMAIL = {"gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotm
 _resolver = dns.resolver.Resolver()
 _resolver.lifetime = 8.0
 _domain_cache: dict[str, str] = {}
+_import_lock = Lock()
 
 
 def domain_status(domain: str) -> str:
@@ -90,6 +92,18 @@ def check(email: str) -> dict:
 
 # ---------------------------------------------------------------- emails.csv
 
+def mailbox_key(address: str) -> str:
+    email = normalize_email(address)
+    local, _, domain = email.rpartition("@")
+    if domain in {"gmail.com", "googlemail.com"}:
+        return local.partition("+")[0].replace(".", "") + "@gmail.com"
+    return email
+
+
+def visible_rows() -> list[dict]:
+    return [row for row in store.read_rows("emails") if not row["removed_at"]]
+
+
 def add_emails(text: str, creator_id: str = "", name: str = "") -> dict:
     """Add addresses and run the free checks on new ones."""
     from discovery.youtube import EMAIL_RE
@@ -101,38 +115,94 @@ def add_emails(text: str, creator_id: str = "", name: str = "") -> dict:
             found.append(e)
     bad_tokens = [t for t in re.split(r"[\s,;]+", text or "") if t and "@" in t
                   and normalize_email(t) not in found]
-    added = _add_entries((email, creator_id, name) for email in found)
+    added = _add_entries(((email, creator_id, name) for email in found), restore_removed=True)
     return {"added": added, "existing": len(found) - added, "unreadable": bad_tokens[:20]}
 
 
-def _add_entries(entries) -> int:
-    known = {row["email"] for row in store.read_rows("emails")}
+def _add_entries(entries, *, restore_removed=False, history=None) -> int:
+    history = history or {}
+    known = {row["email"] for row in store.read_rows("emails") if not (restore_removed and row["removed_at"])}
     checked = []
     for email, creator_id, name in entries:
         if email in known:
             continue
         known.add(email)
-        checked.append({"email": email, "creator_id": creator_id, "name": name, "added_at": now_iso(),
-                        "delivery_status": "not_sent", **check(email)})
+        checked.append((email, creator_id, name, check(email)))
+    if not checked:
+        return 0
     with store.locked():
         rows = store.read_rows("emails")
-        known = {row["email"] for row in rows}
-        added = [row for row in checked if row["email"] not in known]
+        existing = {row["email"]: row for row in rows}
+        added = 0
+        for email, creator_id, name, verification in checked:
+            current = existing.get(email)
+            if current is None:
+                rows.append({"email": email, "creator_id": creator_id, "name": name, "added_at": now_iso(),
+                             "delivery_status": "not_sent", **history.get(email, {}), **verification})
+            elif restore_removed and current["removed_at"]:
+                current.update(verification, removed_at="", creator_id=creator_id or current["creator_id"],
+                               name=name or current["name"])
+            else:
+                continue
+            added += 1
         if added:
-            store.write_rows("emails", rows + added)
-    return len(added)
+            store.write_rows("emails", rows)
+    return added
 
 
 def import_from_results() -> dict:
-    """Copy discovered emails (results.csv) to the Emails page, keeping creator links."""
-    creators = {c["creator_id"]: c["name"] for c in store.read_rows("input")}
-    return {"added": _add_entries((row["email"], row["creator_id"], creators.get(row["creator_id"], ""))
-                                   for row in store.read_rows("results"))}
+    """Reconcile saved discovery contacts without restoring removed recipients."""
+    if not _import_lock.acquire(blocking=False):
+        return {"added": 0}
+    try:
+        results = store.read_rows("results")
+        recipients = {}
+        for row in results:
+            email = normalize_email(row["email"])
+            if email:
+                recipients.setdefault(email, row["creator_id"])
+        return {"added": enroll_discovery_recipients(recipients, results)}
+    finally:
+        _import_lock.release()
+
+
+def enroll_discovery_recipients(recipients: dict[str, str], results: list[dict]) -> int:
+    known = {row["email"] for row in store.read_rows("emails")}
+    pending = recipients.keys() - known
+    if not pending:
+        return 0
+    history = {}
+    for row in results:
+        email = normalize_email(row["email"])
+        if email in pending and (row["gmail_message_id"] or row["delivery_status"] not in {"", "not_sent"}):
+            if row["checked_at"] >= history.get(email, {}).get("checked_at", ""):
+                history[email] = {key: row[key] for key in ("delivery_status", "gmail_message_id", "checked_at")}
+    creators = {row["creator_id"]: row["name"] for row in store.read_rows("input")}
+    entries = [(email, cid, creators.get(cid, "")) for email, cid in recipients.items() if email in pending]
+    batch_size = 10
+    return sum(_add_entries(entries[i:i + batch_size], history=history)
+               for i in range(0, len(entries), batch_size))
+
+
+def record_automatic_outreach(outcomes: dict[str, tuple[str, str]]) -> None:
+    if not outcomes:
+        return
+
+    def update(rows):
+        for row in rows:
+            if row["email"] in outcomes:
+                status, reason = outcomes[row["email"]]
+                if status == "skipped" and row["automatic_outreach_status"] in {"submitting", "uncertain"}:
+                    continue
+                row.update(automatic_outreach_status=status, automatic_outreach_reason=reason)
+        return rows
+
+    store.update_rows("emails", update)
 
 
 def recheck(emails: list[str] | None = None) -> int:
     chosen = set(emails or ())
-    checks = {row["email"]: check(row["email"]) for row in store.read_rows("emails")
+    checks = {row["email"]: check(row["email"]) for row in visible_rows()
               if not chosen or row["email"] in chosen}
 
     def fix(rows):
@@ -146,6 +216,14 @@ def recheck(emails: list[str] | None = None) -> int:
 
 
 def remove(emails: list[str]) -> int:
-    before = len(store.read_rows("emails"))
-    rows = store.update_rows("emails", lambda rows: [r for r in rows if r["email"] not in emails])
-    return before - len(rows)
+    chosen = set(emails)
+    removed = 0
+    with store.locked():
+        rows = store.read_rows("emails")
+        for row in rows:
+            if row["email"] in chosen and not row["removed_at"]:
+                row["removed_at"] = now_iso()
+                removed += 1
+        if removed:
+            store.write_rows("emails", rows)
+    return removed
